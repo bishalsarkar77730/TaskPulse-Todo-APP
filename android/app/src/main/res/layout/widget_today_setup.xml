@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/launch_background"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Today on your home screen"
+            android:textColor="@color/widget_text"
+            android:textSize="22sp"
+            android:textStyle="bold"/>
+
+        <Switch
+            android:id="@+id/widget_count_only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:minHeight="48dp"
+            android:text="Show only the count"
+            android:textColor="@color/widget_text"
+            android:textSize="16sp"/>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Anyone who sees your phone can read its home screen. With this on, the widget shows how many tasks are done, not what they are."
+            android:textColor="@color/widget_muted"
+            android:textSize="14sp"/>
+
+        <Button
+            android:id="@+id/widget_save"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:backgroundTint="@color/widget_accent"
+            android:minHeight="52dp"
+            android:text="Save"
+            android:textAllCaps="false"
+            android:textColor="@color/widget_surface"
+            android:textSize="16sp"/>
+    </LinearLayout>
+</ScrollView>

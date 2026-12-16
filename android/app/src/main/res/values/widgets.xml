@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's palette (lib/core/theme.dart), for the home screen widgets. -->
+<resources>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_raised">#F1EFEB</color>
+    <color name="widget_line">#E4E1DB</color>
+    <color name="widget_text">#1E1D1B</color>
+    <color name="widget_muted">#66625B</color>
+    <color name="widget_accent">#B85432</color>
+    <color name="widget_accent_soft">#F5E6DF</color>
+    <dimen name="widget_radius">20dp</dimen>
+    <string name="widget_today">Today</string>
+    <string name="widget_today_about">Today\'s tasks. Tick them off from the home screen.</string>
+    <string name="widget_quick_add">Quick add</string>
+    <string name="widget_quick_add_about">Add a task, an expense or a note with one tap.</string>
+    <string name="widget_work">Work mode</string>
+    <string name="widget_work_about">Turn Work mode on and off.</string>
+    <string name="add_task">Add task</string>
+    <string name="add_expense">Add expense</string>
+    <string name="new_note">New note</string>
+</resources>

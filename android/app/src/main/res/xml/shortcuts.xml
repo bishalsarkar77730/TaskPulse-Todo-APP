@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_task"
+        android:shortcutId="add_task"
+        android:shortcutShortLabel="@string/add_task">
+        <intent
+            android:action="io.github.bishalsarkar77730.taskpulse.add_task"
+            android:targetClass="io.github.bishalsarkar77730.taskpulse.MainActivity"
+            android:targetPackage="io.github.bishalsarkar77730.taskpulse"/>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_expense"
+        android:shortcutId="add_expense"
+        android:shortcutShortLabel="@string/add_expense">
+        <intent
+            android:action="io.github.bishalsarkar77730.taskpulse.add_expense"
+            android:targetClass="io.github.bishalsarkar77730.taskpulse.MainActivity"
+            android:targetPackage="io.github.bishalsarkar77730.taskpulse"/>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_note"
+        android:shortcutId="add_note"
+        android:shortcutShortLabel="@string/new_note">
+        <intent
+            android:action="io.github.bishalsarkar77730.taskpulse.add_note"
+            android:targetClass="io.github.bishalsarkar77730.taskpulse.MainActivity"
+            android:targetPackage="io.github.bishalsarkar77730.taskpulse"/>
+    </shortcut>
+</shortcuts>

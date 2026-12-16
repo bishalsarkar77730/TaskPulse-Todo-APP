@@ -1,0 +1,74 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../controllers/reminders.dart' show formatTime, parseTime, timeKey;
+import '../../core/theme.dart';
+import '../../models/database.dart';
+import '../../services/notifications.dart';
+import '../../widgets/widgets.dart';
+import 'rows.dart';
+
+/// What this phone may show, and when it stays quiet.
+class NotificationsSection extends StatelessWidget {
+  const NotificationsSection({super.key});
+
+  Future<void> _pickTime(BuildContext context, String current, Future<void> Function(String) save) async {
+    final (hour, minute) = parseTime(current) ?? (0, 0);
+    final picked = await showTimePicker(context: context, initialTime: TimeOfDay(hour: hour, minute: minute));
+    if (picked == null) return;
+    await save(timeKey(picked.hour, picked.minute));
+  }
+
+  Future<void> _test(BuildContext context, NotificationService service) async {
+    final sent = await service.sendTest();
+    if (context.mounted) {
+      notify(context, sent ? 'Sent. It should appear now.' : 'Your phone doesn\'t allow TaskPulse to notify you');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<AppDatabase>(); // the settings are kept there
+    final service = context.read<NotificationService>(), muted = TextStyle(color: context.colors.muted);
+    final quiet = service.quietHours, on = service.enabled;
+    return ValueListenableBuilder(
+      valueListenable: service.permission,
+      builder: (context, permission, _) => Column(children: [
+        const SectionTitle('Notifications'),
+        RowGroup(children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_none),
+            title: const Text('Notifications on this phone'),
+            subtitle: Text('For reminders and tasks with a time.', style: muted),
+            value: on,
+            onChanged: service.setEnabled,
+          ),
+          if (on && permission == NotificationPermission.denied)
+            SettingsRow(Icons.notifications_off_outlined, 'Blocked by your phone',
+                detail: 'Tap to allow them in the phone\'s settings.', onTap: service.openSystemSettings)
+          else if (on && permission == NotificationPermission.notAsked)
+            SettingsRow(Icons.notifications_off_outlined, 'Not allowed yet',
+                detail: 'Tap to allow notifications.', onTap: service.requestPermission),
+          if (on) ...[
+            SwitchListTile(
+              secondary: const Icon(Icons.bedtime_outlined),
+              title: const Text('Quiet hours'),
+              subtitle: Text('Holds back reminders that repeat every few minutes. Ones with a set time still ring.', style: muted),
+              value: quiet.on,
+              onChanged: (on) => service.setQuietHours(on: on),
+            ),
+            if (quiet.on) ...[
+              SettingsRow(Icons.schedule, 'Quiet from',
+                  detail: formatTime(quiet.start),
+                  onTap: () => _pickTime(context, quiet.start, (time) => service.setQuietHours(start: time))),
+              SettingsRow(Icons.schedule, 'Quiet until',
+                  detail: formatTime(quiet.end),
+                  onTap: () => _pickTime(context, quiet.end, (time) => service.setQuietHours(end: time))),
+            ],
+            SettingsRow(Icons.send_outlined, 'Send a test notification', onTap: () => _test(context, service)),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
