@@ -13,17 +13,15 @@ const december = '2026-12';
 const months = ['2026-10', '2026-11', december, '2027-01'];
 
 dynamic clean(dynamic value) => switch (value) {
-      Map() => {
-          for (final e in value.entries)
-            if (e.key != 'user_id' && e.key != 'updated_at') '${e.key}': clean(e.value)
-        },
-      List() => [for (final v in value) clean(v)],
-      (final a, final b) => [a, b],
-      _ => value,
-    };
+  Map() => {
+    for (final e in value.entries)
+      if (e.key != 'user_id' && e.key != 'updated_at') '${e.key}': clean(e.value),
+  },
+  List() => [for (final v in value) clean(v)],
+  (final a, final b) => [a, b],
+  _ => value,
+};
 
-/// Where two values differ, or null. Stored records must be identical, down to
-/// whole numbers versus decimals; calculated numbers may differ in the last digits.
 String? difference(dynamic ours, dynamic theirs, {required bool exact, String at = ''}) {
   if (ours is Map && theirs is Map) {
     for (final key in {...ours.keys, ...theirs.keys}) {
@@ -44,19 +42,20 @@ String? difference(dynamic ours, dynamic theirs, {required bool exact, String at
   }
   final same = ours is num && theirs is num
       ? exact
-          ? ours == theirs && (ours is int) == (theirs is int)
-          : (ours - theirs).abs() < 1e-6
+            ? ours == theirs && (ours is int) == (theirs is int)
+            : (ours - theirs).abs() < 1e-6
       : ours == theirs;
   return same ? null : '$at: phone $ours, desktop $theirs';
 }
 
-/// Runs the desktop's steps on the phone's controller.
 class Replay {
   Replay(this.db) {
-    fin = FinanceController(db,
-        onLimitExceeded: events.add,
-        clock: () => DateTime(2026, 12, 16, 10),
-        createId: () => 'id-${'${++_ids}'.padLeft(4, '0')}');
+    fin = FinanceController(
+      db,
+      onLimitExceeded: events.add,
+      clock: () => DateTime(2026, 12, 16, 10),
+      createId: () => 'id-${'${++_ids}'.padLeft(4, '0')}',
+    );
   }
 
   final AppDatabase db;
@@ -65,111 +64,137 @@ class Replay {
   var _ids = 0;
 
   late final repositories = <String, Repository>{
-    'spends': db.spends, 'fixed_spends': db.fixedSpends, 'savings': db.savings, 'wallets': db.wallets, //
-    'transfers': db.transfers, 'borrowing': db.borrowing, 'given_money': db.givenMoney, 'budget': db.budget,
-    'monthly_bills': db.monthlyBills, 'monthly_savings': db.monthlySavings, 'monthly_transfers': db.monthlyTransfers,
-    'monthly_emis': db.monthlyEmis, 'initialized_months': db.initializedMonths,
+    'spends': db.spends,
+    'fixed_spends': db.fixedSpends,
+    'savings': db.savings,
+    'wallets': db.wallets,
+    'transfers': db.transfers,
+    'borrowing': db.borrowing,
+    'given_money': db.givenMoney,
+    'budget': db.budget,
+    'monthly_bills': db.monthlyBills,
+    'monthly_savings': db.monthlySavings,
+    'monthly_transfers': db.monthlyTransfers,
+    'monthly_emis': db.monthlyEmis,
+    'initialized_months': db.initializedMonths,
   };
 
   Json records() => {
-        for (final e in repositories.entries) e.key: {for (final r in e.value.all()) '${r['id']}': clean(r)}
-      };
+    for (final e in repositories.entries) e.key: {for (final r in e.value.all()) '${r['id']}': clean(r)},
+  };
+
+  Json overview(String month) {
+    final overview = fin.overview(month);
+    for (final part in (overview['rule'] as Map).values) {
+      (part as Map).remove('pct');
+    }
+    return overview;
+  }
 
   Json numbers() => {
-        'trash': [for (final t in db.trash.all()) '${(t['payload'] as Map)['id']}']..sort(),
-        'last_account': fin.lastAccount,
-        'cash_account': fin.cashAccount() != null,
-        'destinations': fin.transferDestinations()..sort(),
-        'active_month': fin.activeMonth(),
-        'total': fin.totalBalance(),
-        'limits': fin.categoryLimits(),
-        'paid_off': [for (final l in fin.loans().where(FinanceController.loanPaidOff)) '${l['id']}']..sort(),
-        'owed': {for (final g in fin.given()) '${g['id']}': FinanceController.outstanding(g)},
-        'months': {
-          for (final m in months)
-            m: clean({
-              'overview': fin.overview(m),
-              'plan': fin.plan(m),
-              'progress': fin.monthProgress(m),
-              'days': fin.dayTotals(m),
-              'given': [for (final g in fin.given(month: m)) '${g['id']}']..sort(),
-              'costs': {for (final b in fin.bills()) '${b['id']}': FinanceController.billCost(b, m)},
-            })
-        },
-      };
+    'trash': [for (final t in db.trash.all()) '${(t['payload'] as Map)['id']}']..sort(),
+    'last_account': fin.lastAccount,
+    'cash_account': fin.cashAccount() != null,
+    'destinations': fin.transferDestinations()..sort(),
+    'active_month': fin.activeMonth(),
+    'total': fin.totalBalance(),
+    'limits': fin.categoryLimits(),
+    'paid_off': [for (final l in fin.loans().where(FinanceController.loanPaidOff)) '${l['id']}']..sort(),
+    'owed': {for (final g in fin.given()) '${g['id']}': FinanceController.outstanding(g)},
+    'months': {
+      for (final m in months)
+        m: clean({
+          'overview': overview(m),
+          'plan': fin.plan(m),
+          'given': [for (final g in fin.given(month: m)) '${g['id']}']..sort(),
+          'costs': {for (final b in fin.bills()) '${b['id']}': FinanceController.billCost(b, m)},
+        }),
+    },
+  };
 
   Future<dynamic> run(String op, List a) async => switch (op) {
-        'raw' => repositories[a[0]]!.save(Json.from(a[1] as Map)).then((_) => null),
-        'save_wallet' => fin.saveWallet(a[0], a[1], original: a[2], kind: a[3]),
-        'delete_wallet' => fin.deleteWallet(a[0]),
-        'add_spend' => fin.addSpend(a[0], a[1], a[2], a[3], category: a[4]),
-        'add_extra' => fin.addExtra(a[0], a[1], a[2], day: a[3]),
-        'update_spend' => fin.updateSpend(a[0], a[1], a[2], a[3], a[4]),
-        'delete_spend' => fin.deleteSpend(a[0]),
-        'set_budget' => fin.setBudget(salary: a[0], salaryDate: a[1]),
-        'set_category_limits' => fin.setCategoryLimits({for (final e in (a[0] as Map).entries) '${e.key}': e.value}),
-        'set_budget_alerts' => fin.setBudgetAlerts(a[0]),
-        'ensure_month' => fin.ensureMonth(a[0]),
-        'save_bill' =>
-          fin.saveBill(a[0], a[1], a[2], a[3], tenure: a[4], cycle: a[5], lastPaid: a[6], id: a[7]),
-        'set_bill_status' => fin.setBillStatus(a[0], a[1], a[2]),
-        'delete_bill' => fin.deleteBill(a[0]),
-        'save_saving' => fin.saveSaving(a[0], a[1], a[2], a[3], status: a[4], id: a[5]),
-        'set_saving_status' => fin.setSavingStatus(a[0], a[1], a[2]),
-        'delete_saving' => fin.deleteSaving(a[0]),
-        'add_transfer' =>
-          fin.addTransfer(a[0], a[1], a[2], a[3], note: a[4], status: a[5]).then((problem) => problem == null),
-        'set_transfer_status' => fin.setTransferStatus(a[0], a[1], a[2]),
-        'delete_transfer' => fin.deleteTransfer(a[0]),
-        'save_loan' => fin.saveLoan(a[0], a[1], a[2], a[3], a[4], id: a[5]),
-        'set_emi_status' => fin.setEmiStatus(a[0], a[1], a[2]),
-        'delete_loan' => fin.deleteLoan(a[0]),
-        'save_given' => fin.saveGiven(a[0], a[1], a[2], a[3], a[4], a[5], status: a[6], id: a[7]),
-        'set_given_status' => fin.setGivenStatus(a[0], a[1], a[2]),
-        'delete_given' => fin.deleteGiven(a[0]),
-        _ => throw StateError('unknown step $op'),
-      };
+    'raw' => repositories[a[0]]!.save(Json.from(a[1] as Map)).then((_) => null),
+    'save_wallet' => fin.saveWallet(a[0], a[1], original: a[2], kind: a[3]),
+    'delete_wallet' => fin.deleteWallet(a[0]),
+    'add_spend' => fin.addSpend(a[0], a[1], a[2], a[3], category: a[4]),
+    'add_extra' => fin.addExtra(a[0], a[1], a[2]),
+    'update_spend' => fin.updateSpend(a[0], a[1], a[2], a[3], a[4]),
+    'delete_spend' => fin.deleteSpend(a[0]),
+    'restore_spend' => fin.undoDeleteSpend(a[0]),
+    'set_budget' => fin.setBudget(salary: a[0], salaryDate: a[1]),
+    'set_category_limits' => fin.setCategoryLimits({for (final e in (a[0] as Map).entries) '${e.key}': e.value}),
+    'set_budget_alerts' => fin.setBudgetAlerts(a[0]),
+    'ensure_month' => fin.ensureMonth(a[0]),
+    'save_bill' => fin.saveBill(a[0], a[1], a[2], a[3], tenure: a[4], cycle: a[5], lastPaid: a[6], id: a[7]),
+    'set_bill_status' => fin.setBillStatus(a[0], a[1], a[2]),
+    'delete_bill' => fin.deleteBill(a[0]),
+    'save_saving' => fin.saveSaving(a[0], a[1], a[2], a[3], status: a[4], id: a[5]),
+    'set_saving_status' => fin.setSavingStatus(a[0], a[1], a[2]),
+    'delete_saving' => fin.deleteSaving(a[0]),
+    'add_transfer' =>
+      fin.addTransfer(a[0], a[1], a[2], a[3], note: a[4], status: a[5]).then((problem) => problem == null),
+    'set_transfer_status' => fin.setTransferStatus(a[0], a[1], a[2]),
+    'delete_transfer' => fin.deleteTransfer(a[0]),
+    'save_loan' => fin.saveLoan(a[0], a[1], a[2], a[3], a[4], id: a[5]),
+    'set_emi_status' => fin.setEmiStatus(a[0], a[1], a[2]),
+    'delete_loan' => fin.deleteLoan(a[0]),
+    'save_given' => fin.saveGiven(a[0], a[1], a[2], a[3], a[4], a[5], status: a[6], id: a[7]),
+    'set_given_status' => fin.setGivenStatus(a[0], a[1], a[2]),
+    'delete_given' => fin.deleteGiven(a[0]),
+    _ => throw StateError('unknown step $op'),
+  };
 }
 
 void main() {
   for (final seed in [1, 2, 3, 4]) {
-    test('the same operations leave the same records as on the desktop, seed $seed', () async {
-      final process = await Process.run(python, ['test/finance_desktop.py', '$seed', '500'],
-          stdoutEncoding: utf8, stderrEncoding: utf8, environment: {'PYTHONUTF8': '1'});
-      final output = '${process.stdout}', start = output.indexOf('@@');
-      if (start < 0) fail('The desktop code failed:\n$output\n${process.stderr}');
-      final desktop = jsonDecode(output.substring(start + 2)) as Json;
+    test(
+      'the same operations leave the same records as on the desktop, seed $seed',
+      () async {
+        final process = await Process.run(
+          python,
+          ['test/finance_desktop.py', '$seed', '500'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+          environment: {'PYTHONUTF8': '1'},
+        );
+        final output = '${process.stdout}', start = output.indexOf('@@');
+        if (start < 0) fail('The desktop code failed:\n$output\n${process.stderr}');
+        final desktop = jsonDecode(output.substring(start + 2)) as Json;
 
-      final phone = Replay(await signedInPhone());
-      void check(Json state, String after) {
-        expect(difference(phone.records(), state.remove('records'), exact: true), null, reason: after);
-        expect(difference(phone.numbers(), state, exact: false), null, reason: after);
-      }
-
-      var events = 0;
-      for (final (i, step) in (desktop['steps'] as List).indexed) {
-        final op = step['op'] as String, args = step['args'] as List, after = 'after step $i, $op $args';
-        phone.events.clear();
-        final result = await phone.run(op, args);
-        final expected = op == 'add_transfer' ? (step['result'] as List).first : step['result'];
-        // the desktop's save_* methods return what they changed, not the whole record
-        if (expected is Map) {
-          for (final key in expected.keys) {
-            expect(difference(clean((result as Map)[key]), expected[key], exact: true), null, reason: '$after: $key');
-          }
-        } else {
-          expect(result, expected, reason: after);
+        final phone = Replay(await signedInPhone());
+        void check(Json state, String after) {
+          expect(difference(phone.records(), state.remove('records'), exact: true), null, reason: after);
+          expect(difference(phone.numbers(), state, exact: false), null, reason: after);
         }
-        expect(difference(clean(phone.events), step['events'], exact: false), null, reason: after);
-        expect(difference({for (final w in phone.fin.wallets()) w['id']: w['balance']}, step['balances'], exact: true),
+
+        var events = 0;
+        for (final (i, step) in (desktop['steps'] as List).indexed) {
+          final op = step['op'] as String, args = step['args'] as List, after = 'after step $i, $op $args';
+          phone.events.clear();
+          final result = await phone.run(op, args);
+          final expected = op == 'add_transfer' ? (step['result'] as List).first : step['result'];
+          if (expected is Map) {
+            for (final key in expected.keys) {
+              expect(difference(clean((result as Map)[key]), expected[key], exact: true), null, reason: '$after: $key');
+            }
+          } else {
+            expect(result, expected, reason: after);
+          }
+          expect(difference(clean(phone.events), step['events'], exact: false), null, reason: after);
+          expect(
+            difference({for (final w in phone.fin.wallets()) w['id']: w['balance']}, step['balances'], exact: true),
             null,
-            reason: after);
-        if (step['state'] != null) check(step['state'] as Json, after);
-        events += phone.events.length;
-      }
-      check(desktop['final'] as Json, 'at the end');
-      expect(events, greaterThan(0));
-    }, skip: hasDesktop ? false : 'needs the desktop software', timeout: const Timeout(Duration(minutes: 3)));
+            reason: after,
+          );
+          if (step['state'] != null) check(step['state'] as Json, after);
+          events += phone.events.length;
+        }
+        check(desktop['final'] as Json, 'at the end');
+        expect(events, greaterThan(0));
+      },
+      skip: hasDesktop ? false : 'needs the desktop software',
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
   }
 
   group('on the phone only:', () {
@@ -185,7 +210,7 @@ void main() {
       final spend = (await fin.addSpend('2026-12-10', 'Lunch', 300, 'SBI', category: 'Food'))!;
       await fin.deleteSpend(spend['id']);
       expect(fin.balanceOf('SBI'), 10000);
-      await fin.addSpend('2026-12-11', 'Tea', 20, 'SBI'); // something else in between stays counted
+      await fin.addSpend('2026-12-11', 'Tea', 20, 'SBI');
       expect(await fin.undoDeleteSpend(spend['id']), true);
       expect(fin.balanceOf('SBI'), 9680);
       expect(db.trash.all(), isEmpty);

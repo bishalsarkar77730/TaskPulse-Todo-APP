@@ -1,8 +1,3 @@
-"""Export files made and read by the real desktop code, for the app's tests.
-
-    python export_desktop.py make <folder>   -> writes an export there
-    python export_desktop.py read <file>     -> imports it into a new account
-"""
 import json
 import os
 import sys

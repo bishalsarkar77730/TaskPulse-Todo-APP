@@ -28,19 +28,16 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
-/** What lib/services/work_platform.dart asks for: state, settings screens, apps and contacts. */
 class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
     companion object {
         private const val PICK = 7301
         private const val ROLE = 7302
         private const val CONTACTS = 7303
 
-        /** Holding notifications came with Android 8. */
         fun isSupported() = Build.VERSION.SDK_INT >= 26
 
         private fun hasAccess(context: Context) = Build.VERSION.SDK_INT >= 26 && WorkListener.isAllowed(context)
 
-        /** Whether turning [mode] on would do something. */
         fun isReady(context: Context, mode: Mode) = hasAccess(context) &&
             (mode.apps.isNotEmpty() || mode.blocked.isNotEmpty() || mode.quietCalls)
     }
@@ -49,10 +46,8 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
     private val background = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    /** Who waits for the system screen that is open. */
     private var waiting: MethodChannel.Result? = null
 
-    /** The app on screen; null while it works in the background. */
     var activity: Activity? = null
 
     private fun screen() = activity ?: throw ActivityNotFoundException()
@@ -130,7 +125,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
         val access = hasAccess(context)
         if (Build.VERSION.SDK_INT >= 26 && access) {
             connected = WorkListener.instance != null
-            // Some phones stop the service; ask for it again.
             if (!connected) NotificationListenerService.requestRebind(WorkListener.component(context))
         }
         return WorkStore.state() + mapOf(
@@ -153,9 +147,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
-    // ── apps and contacts ────────────────────────────────────────────────
-
-    /** Apps with an icon on the home screen, TaskPulse left out. */
     private fun apps(): List<Map<String, Any?>> {
         val pm = context.packageManager
         val never = AppPauser.never(context)
@@ -182,7 +173,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
         }.toByteArray()
     }
 
-    /** Numbers saved under exactly this name; none without the permission. */
     private fun phonesOf(name: String) = numbers("${Phone.DISPLAY_NAME} = ?", name)
 
     private fun numbers(where: String, value: String): List<String> {
@@ -192,7 +182,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
         }.orEmpty()
     }
 
-    /** The picker gives access to the one contact the user chose. */
     private fun picked(contact: Uri): Map<String, Any?>? =
         context.contentResolver.query(contact, arrayOf(Contacts._ID, Contacts.DISPLAY_NAME), null, null, null)?.use {
             if (!it.moveToFirst()) return null
@@ -200,10 +189,8 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
             mapOf("name" to name, "phones" to numbers("${Phone.CONTACT_ID} = ?", it.getString(0)))
         }
 
-    // ── system screens ───────────────────────────────────────────────────
-
     private fun ask(result: MethodChannel.Result, show: () -> Unit) {
-        answer(null) // an earlier question that was left behind
+        answer(null)
         show()
         waiting = result
     }
@@ -222,7 +209,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
-    /** Answers "added", "refused" or "unavailable". */
     @RequiresApi(33)
     private fun addTile(result: MethodChannel.Result) =
         context.getSystemService(StatusBarManager::class.java).requestAddTileService(
@@ -254,7 +240,6 @@ class WorkChannel(private val context: Context, messenger: BinaryMessenger) {
             "app" -> listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, us))
             else -> throw IllegalArgumentException("no such screen")
         }
-        // Some phones lack a screen, or keep it to themselves: try the next.
         val opened = intents.any {
             runCatching { screen().startActivity(it) }.isSuccess
         }

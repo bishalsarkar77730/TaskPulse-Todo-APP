@@ -1,10 +1,4 @@
-/// Goals: steps, progress and deadlines, ported from
-/// soft/taskpulse/controllers/goals.py.
-///
-/// Records: `{id, title, description, category, deadline: 'YYYY-MM-DD' | '',
-/// steps: [{id, text, done}], target, current, created_at}`. Progress follows
-/// the numeric target when there is one, otherwise the steps that are done.
-library;
+import 'dart:math';
 
 import 'package:intl/intl.dart';
 
@@ -12,8 +6,13 @@ import '../core/format.dart';
 import '../models/database.dart';
 import '../models/merge.dart';
 import '../models/repository.dart';
+import 'habits.dart' show countDays, parseDay;
+import 'stakes.dart';
 
 const goalCategories = ['Learning', 'Health', 'Finance', 'Career', 'Personal', 'Other'];
+const nearlyDone = 75;
+const _behindAfter = 7, _quietAfter = 14;
+const _behindBy = .25;
 
 enum GoalFilter { all, active, completed, overdue }
 
@@ -30,7 +29,6 @@ List<Json> stepsOf(Json goal) => [for (final s in goal['steps'] as List? ?? cons
 bool isDone(Json step) => step['done'] == true;
 bool hasTarget(Json goal) => toDouble(goal['target']) > 0;
 
-/// From 0 to 1.
 double goalProgress(Json goal) {
   if (hasTarget(goal)) return (toDouble(goal['current']) / toDouble(goal['target'])).clamp(0.0, 1.0);
   final steps = stepsOf(goal);
@@ -43,11 +41,11 @@ bool isComplete(Json goal) {
   return steps.isNotEmpty && steps.every(isDone);
 }
 
-/// `12,400` or `12.50`.
+int goalPercent(Json goal) => (goalProgress(goal) * 100 + 1e-9).floor();
+
 String formatNumber(double value) =>
     NumberFormat(value == value.truncateToDouble() ? '#,##0' : '#,##0.00', 'en_US').format(value);
 
-/// "4 of 10", "1 of 3 steps" or "No steps yet".
 String progressText(Json goal) {
   if (hasTarget(goal)) return '${formatNumber(toDouble(goal['current']))} of ${formatNumber(toDouble(goal['target']))}';
   final steps = stepsOf(goal), total = steps.length;
@@ -56,7 +54,6 @@ String progressText(Json goal) {
 
 enum DeadlineKind { none, done, overdue, today, soon, upcoming, later }
 
-/// [days] until the deadline, negative when it has passed.
 typedef DeadlineStatus = ({DeadlineKind kind, int? days, String label});
 
 DeadlineStatus deadlineStatus(Json goal, DateTime today) {
@@ -75,9 +72,95 @@ DeadlineStatus deadlineStatus(Json goal, DateTime today) {
   return (kind: kind, days: days, label: label);
 }
 
-typedef GoalsSummary = ({int count, int completed, int active, int overdue, double averageProgress});
+DateTime _utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
-/// Saving throws a [FormatException] whose message is for the user.
+int passedQuarter(Json before, Json after) {
+  final old = goalPercent(before), now = goalPercent(after);
+  return const [100, 75, 50, 25].where((q) => old < q && q <= now).firstOrNull ?? 0;
+}
+
+({String? id, String text}) nextStep(Json goal) {
+  if (isComplete(goal)) return (id: null, text: '');
+  final open = stepsOf(goal).where((s) => !isDone(s)).firstOrNull;
+  if (open != null) return (id: '${open['id']}', text: '${open['text'] ?? ''}');
+  final text = hasTarget(goal)
+      ? '${formatNumber(toDouble(goal['target']) - toDouble(goal['current']))} to go'
+      : 'Add a first small step';
+  return (id: null, text: text);
+}
+
+int? daysSpent(Json goal, DateTime today) {
+  final created = parseDay(goal['created_at']);
+  return created == null ? null : max(1, _utc(today).difference(created).inDays);
+}
+
+String _doneText(Json goal) => hasTarget(goal)
+    ? '${progressText(goal)} reached'
+    : stepsOf(goal).isEmpty
+    ? 'No steps yet'
+    : '${progressText(goal)} done';
+
+String effortText(Json goal, DateTime today) {
+  final days = daysSpent(goal, today);
+  return '${_doneText(goal)}${days == null ? '' : ' in ${countDays(days)}'}.';
+}
+
+Stakes? giveUpStakes(Json goal, DateTime today) =>
+    isComplete(goal) || goalPercent(goal) == 0 ? null : Stakes(goalPercent(goal), 0, 100, effortText(goal, today));
+
+Stakes? untickStakes(Json goal, String stepId, DateTime today) {
+  if (hasTarget(goal) || goalPercent(goal) < nearlyDone || justNow((goal['step_done_at'] as Map?)?[stepId])) {
+    return null;
+  }
+  final steps = [
+    for (final s in stepsOf(goal)) s['id'] == stepId ? {...s, 'done': false} : s,
+  ];
+  final after = goalPercent({...goal, 'steps': steps});
+  return Stakes(goalPercent(goal), after, 100, '${effortText(goal, today)} Without this step it goes back to $after%.');
+}
+
+Stakes? postponeStakes(Json goal, String deadline, DateTime today) {
+  final old = parseDeadline(goal), date = parseDeadline({'deadline': deadline});
+  if (giveUpStakes(goal, today) == null || old == null || old.isBefore(_utc(today))) return null;
+  if (date != null && !date.isAfter(old)) return null;
+  String text(DateTime d) => DateFormat('dd MMM yyyy').format(d);
+  final move = date == null
+      ? 'The date, ${text(old)}, would be gone.'
+      : 'The date moves from ${text(old)} to ${text(date)}.';
+  return Stakes(goalPercent(goal), goalPercent(goal), 100, '${effortText(goal, today)} $move');
+}
+
+enum NudgeKind { overdue, behind, quiet }
+
+({NudgeKind kind, String text})? nudge(Json goal, DateTime today) {
+  if (isComplete(goal)) return null;
+  today = _utc(today);
+  final spent = daysSpent(goal, today), deadline = parseDeadline(goal);
+  if (deadline != null && deadline.isBefore(today)) {
+    final days = countDays(today.difference(deadline).inDays);
+    return (kind: NudgeKind.overdue, text: '${_doneText(goal)}, and the date was $days ago.');
+  }
+  if (deadline != null && spent != null) {
+    final total = deadline.difference(today).inDays + spent;
+    if (spent >= _behindAfter && spent / total - goalProgress(goal) >= _behindBy) {
+      return (kind: NudgeKind.behind, text: '${_doneText(goal)}, and $spent of $total days have passed.');
+    }
+  }
+  if (goalPercent(goal) == 0) {
+    return spent != null && spent >= _quietAfter
+        ? (kind: NudgeKind.quiet, text: 'Added ${countDays(spent)} ago and not started yet.')
+        : null;
+  }
+  final last = parseDay(goal['progressed_at']);
+  if (last == null) return null;
+  final idle = today.difference(last).inDays;
+  return idle < _quietAfter
+      ? null
+      : (kind: NudgeKind.quiet, text: '${_doneText(goal)}. The last progress was ${countDays(idle)} ago.');
+}
+
+typedef GoalsSummary = ({int count, int completed, int active, int overdue});
+
 class GoalsController {
   GoalsController(this.db, {this.now = DateTime.now});
   final AppDatabase db;
@@ -85,14 +168,9 @@ class GoalsController {
 
   DeadlineStatus deadline(Json goal) => deadlineStatus(goal, now());
 
-  List<Json> goals(
-      {GoalFilter filter = GoalFilter.all, String? category, GoalSort sort = GoalSort.newest, String query = ''}) {
-    final words = query.trim().toLowerCase();
+  List<Json> goals({GoalFilter filter = GoalFilter.all, String? category, GoalSort sort = GoalSort.newest}) {
     bool matches(Json g) =>
         (category == null || _or(g['category'], 'Other') == category) &&
-        (words.isEmpty ||
-            '${g['title'] ?? ''}'.toLowerCase().contains(words) ||
-            '${g['description'] ?? ''}'.toLowerCase().contains(words)) &&
         switch (filter) {
           GoalFilter.all => true,
           GoalFilter.active => !isComplete(g),
@@ -100,109 +178,127 @@ class GoalsController {
           GoalFilter.overdue => deadline(g).kind == DeadlineKind.overdue,
         };
     String created(Json g) => '${g['created_at'] ?? ''}';
-    // Finished goals last, then those without a deadline, then by date.
     String due(Json g) => '${isComplete(g) ? 1 : 0}${parseDeadline(g) == null ? '1' : '0${g['deadline']}'}';
-    // Newest first is also the order among equals.
-    return db.goals.all().where(matches).toList()
-      ..sort((a, b) {
-        final order = switch (sort) {
-          GoalSort.newest => 0,
-          GoalSort.deadline => due(a).compareTo(due(b)),
-          GoalSort.progress => goalProgress(b).compareTo(goalProgress(a)),
-          GoalSort.title => '${a['title'] ?? ''}'.toLowerCase().compareTo('${b['title'] ?? ''}'.toLowerCase()),
-        };
-        return order != 0 ? order : created(b).compareTo(created(a));
-      });
+    return db.goals.views().where(matches).toList()..sort((a, b) {
+      final order = switch (sort) {
+        GoalSort.newest => 0,
+        GoalSort.deadline => due(a).compareTo(due(b)),
+        GoalSort.progress => goalProgress(b).compareTo(goalProgress(a)),
+        GoalSort.title => '${a['title'] ?? ''}'.toLowerCase().compareTo('${b['title'] ?? ''}'.toLowerCase()),
+      };
+      return order != 0 ? order : created(b).compareTo(created(a));
+    });
   }
 
   Json? get(String id) => db.goals.get(id);
 
   GoalsSummary summary() {
-    final all = db.goals.all(), completed = all.where(isComplete).length;
+    final all = db.goals.views(), completed = all.where(isComplete).length;
     return (
       count: all.length,
       completed: completed,
       active: all.length - completed,
       overdue: all.where((g) => deadline(g).kind == DeadlineKind.overdue).length,
-      averageProgress: all.isEmpty ? 0 : all.map(goalProgress).reduce((a, b) => a + b) / all.length,
     );
   }
 
   Future<Json> add(Json data) async => db.goals.save({
-        ..._clean({'title': '', 'description': '', 'category': '', 'deadline': '', 'steps': const [], 'target': 0, 'current': 0, ...data}),
-        'created_at': nowIso(),
-      });
+    ..._clean({
+      'title': '',
+      'description': '',
+      'why': '',
+      'category': '',
+      'deadline': '',
+      'steps': const [],
+      'target': 0,
+      'current': 0,
+      ...data,
+    }),
+    'created_at': nowIso(),
+  });
 
-  /// Changes only the fields in [data].
   Future<Json?> update(String id, Json data) async {
     final goal = get(id);
-    return goal == null ? null : db.goals.save(goal..addAll(_clean(data)));
+    if (goal == null) return null;
+    if (toDouble(data['current']) > toDouble(goal['current'])) goal['progressed_at'] = nowIso();
+    return db.goals.save(goal..addAll(_clean(data)));
   }
 
   Future<Json?> setCurrent(String id, double value) => update(id, {'current': value < 0 ? 0 : value});
 
   static String _or(Object? value, String fallback) => '${value ?? ''}'.isEmpty ? fallback : '$value';
 
-  /// The known fields of [data] as they are stored.
   static Json _clean(Json data) => {
-        for (final MapEntry(:key, :value) in data.entries)
-          key: switch (key) {
-            'title' => '${value ?? ''}'.trim().isEmpty
-                ? throw const FormatException('Give the goal a title.')
-                : '$value'.trim(),
-            'description' => '${value ?? ''}'.trim(),
-            'category' => goalCategories.contains(value) ? value : 'Other',
-            'deadline' => value ?? '',
-            'steps' => [
-                for (final step in value as List? ?? const [])
-                  if ('${(step as Map)['text'] ?? ''}'.trim() case final text when text.isNotEmpty)
-                    {'id': _or(step['id'], newId()), 'text': text, 'done': step['done'] == true}
-              ],
-            'target' || 'current' => toDouble(value),
-            _ => throw ArgumentError.value(key, 'data', 'Not a goal field'),
-          }
-      };
+    for (final MapEntry(:key, :value) in data.entries)
+      key: switch (key) {
+        'title' =>
+          '${value ?? ''}'.trim().isEmpty ? throw const FormatException('Give the goal a title.') : '$value'.trim(),
+        'description' || 'why' => '${value ?? ''}'.trim(),
+        'category' => goalCategories.contains(value) ? value : 'Other',
+        'deadline' => value ?? '',
+        'steps' => [
+          for (final step in value as List? ?? const [])
+            if ('${(step as Map)['text'] ?? ''}'.trim() case final text when text.isNotEmpty)
+              {'id': _or(step['id'], newId()), 'text': text, 'done': step['done'] == true},
+        ],
+        'target' || 'current' => toDouble(value),
+        _ => throw ArgumentError.value(key, 'data', 'Not a goal field'),
+      },
+  };
 
-  // ── steps ────────────────────────────────────────────────────────────
-
-  /// Stores what [change] makes of the goal's steps; null changes nothing.
-  Future<bool> _editSteps(String id, List<Json>? Function(List<Json> steps) change) async {
+  Future<bool> _editSteps(
+    String id,
+    List<Json>? Function(List<Json> steps) change, [
+    void Function(Json goal)? alsoChange,
+  ]) async {
     final goal = get(id);
     final steps = goal == null ? null : change(stepsOf(goal));
     if (steps == null) return false;
+    alsoChange?.call(goal!);
     await db.goals.save(goal!..['steps'] = steps);
     return true;
   }
 
-  Future<bool> addStep(String id, String text) => _editSteps(
-      id, (steps) => text.trim().isEmpty ? null : [...steps, {'id': newId(), 'text': text.trim(), 'done': false}]);
+  Future<bool> addStep(String id, String text, {bool first = false}) => _editSteps(id, (steps) {
+    if (text.trim().isEmpty) return null;
+    final open = first ? steps.indexWhere((s) => !isDone(s)) : -1;
+    return steps..insert(open < 0 ? steps.length : open, {'id': newId(), 'text': text.trim(), 'done': false});
+  });
 
-  Future<bool> setStep(String id, String stepId, {bool? done, String? text}) => _editSteps(id, (steps) {
-        final step = steps.where((s) => s['id'] == stepId).firstOrNull;
-        if (step == null || text?.trim() == '') return null;
-        if (done != null) step['done'] = done;
-        if (text != null) step['text'] = text.trim();
-        return steps;
-      });
+  Future<bool> setStep(String id, String stepId, {bool? done, String? text}) => _editSteps(
+    id,
+    (steps) {
+      final step = steps.where((s) => s['id'] == stepId).firstOrNull;
+      if (step == null || text?.trim() == '') return null;
+      if (done != null) step['done'] = done;
+      if (text != null) step['text'] = text.trim();
+      return steps;
+    },
+    (goal) {
+      if (done == null) return;
+      final moments = Json.from(goal['step_done_at'] as Map? ?? const {})..remove(stepId);
+      if (done) moments[stepId] = goal['progressed_at'] = nowIso();
+      goal['step_done_at'] = moments;
+    },
+  );
 
   Future<bool> removeStep(String id, String stepId) => _editSteps(id, (steps) {
-        final kept = steps.where((s) => s['id'] != stepId).toList();
-        return kept.length == steps.length ? null : kept;
-      });
+    final kept = steps.where((s) => s['id'] != stepId).toList();
+    return kept.length == steps.length ? null : kept;
+  });
 
-  /// Puts a removed step back.
-  Future<bool> insertStep(String id, int index, Json step) => _editSteps(id,
-      (steps) => steps.any((s) => s['id'] == step['id']) ? null : (steps..insert(index.clamp(0, steps.length), step)));
+  Future<bool> insertStep(String id, int index, Json step) => _editSteps(
+    id,
+    (steps) => steps.any((s) => s['id'] == step['id']) ? null : (steps..insert(index.clamp(0, steps.length), step)),
+  );
 
-  /// Moves a step up (negative [delta]) or down.
   Future<bool> moveStep(String id, String stepId, int delta) => _editSteps(id, (steps) {
-        final from = steps.indexWhere((s) => s['id'] == stepId);
-        if (from < 0) return null;
-        final to = (from + delta).clamp(0, steps.length - 1);
-        return to == from ? null : (steps..insert(to, steps.removeAt(from)));
-      });
+    final from = steps.indexWhere((s) => s['id'] == stepId);
+    if (from < 0) return null;
+    final to = (from + delta).clamp(0, steps.length - 1);
+    return to == from ? null : (steps..insert(to, steps.removeAt(from)));
+  });
 
-  /// Moves the goal to Recently deleted.
   Future<void> delete(String id) => db.goals.delete(id);
 
   Future<void> undoDelete(String id) async {

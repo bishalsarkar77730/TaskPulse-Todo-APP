@@ -1,6 +1,3 @@
-/// Renders pages to PNG files so a person can look at them.
-library;
-
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -8,8 +5,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Real letters and icons instead of the test renderer's boxes. Call inside
-/// `tester.runAsync`.
 Future<void> loadFonts() async {
   Future<void> load(String family, List<String> files) async {
     final loader = FontLoader(family);
@@ -19,13 +14,11 @@ Future<void> loadFonts() async {
     await loader.load();
   }
 
-  // .../bin/cache/artifacts/engine/<platform>/flutter_tester
   final fonts = '${File(Platform.resolvedExecutable).parent.parent.parent.path}/material_fonts';
   await load('Roboto', ['Regular', 'Medium', 'Bold'].map((w) => '$fonts/Roboto-$w.ttf').toList());
   await load('MaterialIcons', ['$fonts/MaterialIcons-Regular.otf']);
 }
 
-/// Saves what is on screen, e.g. `shot(tester, 'C:/temp/today.png')`.
 Future<void> shot(WidgetTester tester, String path) async {
   final view = tester.binding.renderViews.single;
   final layer = view.debugLayer! as OffsetLayer;

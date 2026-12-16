@@ -1,6 +1,3 @@
-/// "Refresh": fetches what other devices changed, and sends what is waiting.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,7 +5,6 @@ import '../models/database.dart';
 import '../models/sync.dart';
 import 'widgets.dart';
 
-/// Returns a line for the user.
 Future<String> refreshAll(AppDatabase db) async {
   if (!db.sync.hasDatabase) {
     db.changed();
@@ -52,13 +48,12 @@ class _RefreshButtonState extends State<RefreshButton> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: _busy ? 'Refreshing' : 'Refresh',
-        onPressed: _busy ? null : _refresh,
-        icon: RotationTransition(turns: _spin, child: const Icon(Icons.refresh)),
-      );
+    tooltip: _busy ? 'Refreshing' : 'Refresh',
+    onPressed: _busy ? null : _refresh,
+    icon: RotationTransition(turns: _spin, child: const Icon(Icons.refresh)),
+  );
 }
 
-/// Pulling the list down refreshes too. [child] must scroll.
 class PullToRefresh extends StatelessWidget {
   const PullToRefresh({super.key, required this.child});
   final Widget child;
@@ -70,7 +65,6 @@ class PullToRefresh extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: () async {
         final message = await refreshAll(db);
-        // Say it only when something needs attention; the spinner says the rest.
         if (context.mounted && db.sync.state == SyncState.unreachable) notify(context, message);
       },
       child: child,

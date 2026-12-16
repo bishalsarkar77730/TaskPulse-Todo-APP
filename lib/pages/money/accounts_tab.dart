@@ -1,8 +1,6 @@
-/// Balances, and transfers or withdrawals between accounts.
-library;
-
 import 'package:flutter/material.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
@@ -25,30 +23,48 @@ class AccountsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wallets = byName(fin.wallets(), 'id'), transfers = fin.transfers(), statuses = fin.transferStatusesIn(month);
-    return PageBody(key: const PageStorageKey('accounts'), children: [
-      if (wallets.isEmpty)
-        const EmptyState(
-          icon: Icons.account_balance_outlined,
-          title: 'No accounts yet',
-          message: 'Add the bank accounts, cards and cash you spend from.',
-        )
-      else ...[
-        const SizedBox(height: 8),
-        TileGrid(children: [
-          StatTile(label: 'In all accounts', value: money(fin.totalBalance())),
-          StatTile(label: 'Liquid cash', value: money(fin.liquidBalance()), hint: 'Bank and cash accounts'),
-        ]),
-        const SectionTitle('Accounts'),
-        RowGroup(children: [for (final w in wallets) _account(context, w)]),
-        MoneySection('Transfers in ${monthLabel(month)}',
-            action: SectionAction('Transfer', onPressed: () => addTransfer(context, fin, month))),
-        RowsOr(
-          'No transfers yet. A transfer repeats every month and only moves money in the months you mark it paid.',
-          [for (final t in transfers) _transfer(context, t, statuses)],
-        ),
+    final (wallets, transfers, statuses, total, liquid) = fin.db.cached(
+      ('accounts', month),
+      () => (
+        byName(fin.wallets(), 'id'),
+        fin.transfers(),
+        fin.transferStatusesIn(month),
+        fin.totalBalance(),
+        fin.liquidBalance(),
+      ),
+    );
+    return PageBody(
+      key: const PageStorageKey('accounts'),
+      children: [
+        if (wallets.isEmpty)
+          const EmptyState(
+            icon: Icons.account_balance_outlined,
+            title: 'No accounts yet',
+            message: 'Add the bank accounts, cards and cash you spend from.',
+          )
+        else ...[
+          const SizedBox(height: 8),
+          TileGrid(
+            children: [
+              StatTile(label: 'In all accounts', value: money(total)),
+              StatTile(label: 'Liquid cash', value: money(liquid), hint: 'Bank and cash accounts'),
+            ],
+          ),
+          const SectionTitle('Accounts'),
+          rowsOr(context, '', wallets, (w) => _account(context, w)),
+          MoneySection(
+            'Transfers in ${monthLabel(month)}',
+            action: SectionAction('Transfer', onPressed: () => addTransfer(context, fin, month)),
+          ),
+          rowsOr(
+            context,
+            'No transfers yet. A transfer repeats every month and only moves money in the months you mark it paid.',
+            transfers,
+            (t) => _transfer(context, t, statuses),
+          ),
+        ],
       ],
-    ]);
+    );
   }
 
   Widget _account(BuildContext context, Json wallet) {
@@ -83,11 +99,13 @@ class AccountsTab extends StatelessWidget {
           tooltip: 'Delete transfer',
           icon: Icon(Icons.delete_outline, size: 20, color: context.colors.muted),
           onPressed: () async {
-            if (await confirm(context,
-                title: 'Delete transfer?',
-                message: 'Every month it was marked paid is reversed.',
-                action: 'Delete',
-                destructive: true)) {
+            if (await confirm(
+              context,
+              title: 'Delete transfer?',
+              message: 'Every month it was marked paid is reversed.',
+              action: 'Delete',
+              destructive: true,
+            )) {
               fin.deleteTransfer(id);
             }
           },
@@ -104,10 +122,20 @@ void showAccountForm(BuildContext context, FinanceController fin, {Json? wallet}
     title: wallet == null ? 'Add account' : 'Edit account',
     items: [
       TextItem('name', 'Name', original, hint: 'Salary account, wallet'),
-      ChoiceItem('kind', 'Type', wallet == null ? 'bank' : FinanceController.accountKind(wallet), accountKinds,
-          labelOf: (kind) => accountKindLabels[kind]!),
-      AmountItem('balance', 'Current balance', wallet?['balance'],
-          negative: true, help: 'Below zero for money you owe, such as on a card.'),
+      ChoiceItem(
+        'kind',
+        'Type',
+        wallet == null ? 'bank' : FinanceController.accountKind(wallet),
+        accountKinds,
+        labelOf: (kind) => accountKindLabels[kind]!,
+      ),
+      AmountItem(
+        'balance',
+        'Current balance',
+        wallet?['balance'],
+        negative: true,
+        help: 'Below zero for money you owe, such as on a card.',
+      ),
     ],
     validate: (v) {
       if (v['name'] == '') return 'Give the account a name.';
@@ -117,7 +145,6 @@ void showAccountForm(BuildContext context, FinanceController fin, {Json? wallet}
       return null;
     },
     onSave: (v) {
-      // An expense from another device may have changed the balance meanwhile.
       final opened = toDouble(wallet?['balance']), entered = v['balance'] as double;
       final same = original != null && amountText(opened) == amountText(entered);
       fin.saveWallet(v['name'], same ? fin.balanceOf(original) : entered, original: original, kind: v['kind']);
@@ -126,11 +153,13 @@ void showAccountForm(BuildContext context, FinanceController fin, {Json? wallet}
     onDelete: original == null
         ? null
         : () async {
-            if (await confirm(context,
-                title: 'Delete $original?',
-                message: 'Expenses that used it keep their records.',
-                action: 'Delete',
-                destructive: true)) {
+            if (await confirm(
+              context,
+              title: 'Delete $original?',
+              message: 'Expenses that used it keep their records.',
+              action: 'Delete',
+              destructive: true,
+            )) {
               fin.deleteWallet(original);
             }
           },
@@ -156,15 +185,17 @@ void addTransfer(BuildContext context, FinanceController fin, String month) {
     validate: (v) => v['amount'] <= 0
         ? 'Enter an amount above zero.'
         : v['from'] == v['to']
-            ? 'Choose two different accounts.'
-            : null,
+        ? 'Choose two different accounts.'
+        : null,
     onSave: (v) async {
       final have = fin.balanceOf(v['from']), amount = v['amount'] as double;
       if (amount > have &&
-          !await confirm(context,
-              title: 'Low balance',
-              message: '${v['from']} has only ${money(have)}. Transfer ${money(amount)} anyway?',
-              action: 'Transfer')) {
+          !await confirm(
+            context,
+            title: 'Low balance',
+            message: '${v['from']} has only ${money(have)}. Transfer ${money(amount)} anyway?',
+            action: 'Transfer',
+          )) {
         return;
       }
       fin.addTransfer(month, v['from'], v['to'], amount, note: v['note'], status: v['status']);

@@ -12,21 +12,9 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.RequiresApi
 
-/**
- * Holds notifications of the silenced apps by snoozing them until the next
- * break or the end; the system then shows them again by itself.
- *
- * Two facts of Android this is built around (NotificationManagerService):
- * - While a notification is snoozed, the app's updates of it go in silently
- *   and listeners aren't told. So held ones are looked at again now and then,
- *   for a message of a chosen person or an urgent one.
- * - Since Android 11 snoozing a snoozed notification again sets a new time,
- *   which is how they come back early. Before, they return as first set.
- */
 @RequiresApi(26)
 class WorkListener : NotificationListenerService() {
     companion object {
-        /** Set while Android has the service connected. */
         var instance: WorkListener? = null
             private set
 
@@ -44,7 +32,6 @@ class WorkListener : NotificationListenerService() {
     private val repeats = Repeats()
     private val pauser by lazy { AppPauser(this) }
 
-    /** Times of the newest message looked at, and of those let through, by notification. */
     private val inspected = HashMap<String, Long>()
     private val passed = HashMap<String, Long>()
     private val heldUntil = HashMap<String, Long>()
@@ -57,6 +44,7 @@ class WorkListener : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
+        SpendStore.init(this)
         WorkStore.init(this)
     }
 
@@ -64,7 +52,7 @@ class WorkListener : NotificationListenerService() {
         instance = this
         snoozed().filter { WorkStore.isWaiting(it.key) }.forEach { heldGroups += it.groupKey }
         WorkStore.tick()
-        // What came while the service wasn't running.
+        (active() + snoozed()).forEach(::listen)
         val since = WorkStore.active()?.start ?: return
         active().filter { it.postTime >= since }.forEach(::consider)
     }
@@ -83,7 +71,6 @@ class WorkListener : NotificationListenerService() {
         WorkStore.onChange?.invoke()
     }
 
-    /** Settings or the moment changed: [WorkStore] calls this. */
     fun refresh() {
         handler.removeCallbacks(tick)
         val now = System.currentTimeMillis()
@@ -101,7 +88,26 @@ class WorkListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         WorkStore.tickIfDue()
+        listen(sbn)
         consider(sbn)
+    }
+
+    private fun listen(sbn: StatusBarNotification) {
+        if (!SpendStore.isActive || sbn.packageName == packageName) return
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val isBank = SpendStore.isBank(sbn.packageName) ?: return
+        val messages = messages(sbn)
+        for (message in messages) {
+            val text = message.getCharSequence("text")?.toString() ?: continue
+            val at = message.getLong("time")
+            SpendStore.hear(sbn.packageName, "$at", at, message.getCharSequence("sender")?.toString(), text, true)
+        }
+        if (messages.isNotEmpty()) return
+        val extras = sbn.notification.extras
+        val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+        SpendStore.hear(
+            sbn.packageName, "#${sbn.key.hashCode()}", sbn.postTime, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(), "${text ?: ""}", isBank,
+        )
     }
 
     private fun consider(sbn: StatusBarNotification) {
@@ -118,11 +124,6 @@ class WorkListener : NotificationListenerService() {
     private fun decide(notice: Notice) =
         holdUntil(WorkStore.rules, System.currentTimeMillis(), WorkStore.zone, notice)
 
-    /**
-     * Snoozing the summary of a group takes all its notifications along, so it
-     * goes only when none is left to see. A summary that comes before its
-     * notifications waits a moment for them.
-     */
     private fun considerSummary(sbn: StatusBarNotification, waited: Boolean) {
         val mode = WorkStore.active()?.mode ?: return
         if (active().any { it.groupKey == sbn.groupKey && it.key != sbn.key && !WorkStore.isWaiting(it.key) }) return
@@ -140,7 +141,7 @@ class WorkListener : NotificationListenerService() {
         try {
             snoozeNotification(sbn.key, left)
         } catch (_: SecurityException) {
-            return // access was just taken away
+            return
         }
         lastHold = System.currentTimeMillis()
         heldUntil[sbn.key] = until
@@ -148,7 +149,7 @@ class WorkListener : NotificationListenerService() {
         WorkStore.hold(sbn.key, sbn.packageName, counted)
         if (!looking) look(LOOK_AGAIN)
         if (sbn.isGroup && sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) {
-            handler.postDelayed({ // its summary may be the only one left
+            handler.postDelayed({
                 active().find { it.groupKey == sbn.groupKey && it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
                     ?.let(::consider)
             }, 400)
@@ -161,10 +162,10 @@ class WorkListener : NotificationListenerService() {
         handler.postDelayed(lookAgain, delay)
     }
 
-    /** Looks at what is held again, and lets go of what needn't be. */
     private fun review() {
         looking = false
         val all = snoozed().filter { WorkStore.isWaiting(it.key) }
+        all.forEach(::listen)
         if (System.currentTimeMillis() - lastHold > 2000) WorkStore.keepWaiting(all.map { it.key })
         val now = System.currentTimeMillis()
         val active = WorkStore.active(now)
@@ -180,7 +181,7 @@ class WorkListener : NotificationListenerService() {
                     if (hold == null) {
                         passed[sbn.key] = newest(sbn)
                         snoozeSafely(sbn.key, 1)
-                    } else if (heldUntil[sbn.key]?.let { it < hold } == true) { // the session was extended
+                    } else if (heldUntil[sbn.key]?.let { it < hold } == true) {
                         heldUntil[sbn.key] = hold
                         snoozeSafely(sbn.key, hold - now)
                     }
@@ -197,7 +198,7 @@ class WorkListener : NotificationListenerService() {
 
     private fun active() = try {
         activeNotifications.orEmpty().toList()
-    } catch (_: RuntimeException) { // not connected any more
+    } catch (_: RuntimeException) {
         emptyList()
     }
 
@@ -207,25 +208,17 @@ class WorkListener : NotificationListenerService() {
         emptyList()
     }
 
-    // ── reading a notification ───────────────────────────────────────────
-
-    /** The groups Android makes by itself; they come and go with their notifications. */
     private fun isAutoGroup(n: Notification) = n.flags and 0x400 != 0 || n.group == "ranker_group"
 
     private fun messages(sbn: StatusBarNotification): List<Bundle> {
         @Suppress("DEPRECATION")
         val all = sbn.notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES).orEmpty()
-        // Without a sender it is the user's own reply.
         return all.filterIsInstance<Bundle>().filter { it.getCharSequence("sender") != null }
     }
 
     private fun newest(sbn: StatusBarNotification): Long =
         messages(sbn).maxOfOrNull { it.getLong("time") } ?: sbn.notification.`when`.takeIf { it > 0 } ?: sbn.postTime
 
-    /**
-     * Takes only what the rules need: the sender, and the text only if the
-     * mode has urgent words. With [after], all messages since then.
-     */
     private fun notice(sbn: StatusBarNotification, mode: Mode, after: Long? = null): Notice {
         val n = sbn.notification
         val extras = n.extras

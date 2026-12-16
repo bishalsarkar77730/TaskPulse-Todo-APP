@@ -1,6 +1,3 @@
-/// Keeps passwords out of screenshots, the recent apps view and keyboards.
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,18 +12,14 @@ Future<bool> _call(String method, Object? argument) async {
   } on PlatformException {
     return false;
   } on MissingPluginException {
-    return false; // in tests
+    return false;
   }
 }
 
-/// Copies [text] marked as sensitive where the system supports it, so it isn't
-/// shown in the clipboard preview or suggested by keyboards.
 Future<void> copySecret(String text) async {
   if (!await _call('copySecret', text)) await Clipboard.setData(ClipboardData(text: text));
 }
 
-/// Blocks screenshots while [child] is on screen. iPhones don't allow that;
-/// there, SceneDelegate.swift covers the recent apps view.
 class PrivateScreen extends StatefulWidget {
   const PrivateScreen({super.key, required this.child});
   final Widget child;

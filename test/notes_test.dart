@@ -12,8 +12,6 @@ import 'package:taskpulse/models/merge.dart';
 
 import 'support.dart';
 
-/// Drives the desktop's own note editor (Qt). `make` prints notes as it would
-/// save them; `read <file>` opens HTML in it and describes what it sees.
 const _qt = r'''
 import json, os, sys, tempfile
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -113,7 +111,6 @@ Json _runQt(List<String> arguments) {
   return jsonDecode('${result.stdout}'.substring(at + 2)) as Json;
 }
 
-/// What the desktop's editor sees in each piece of HTML.
 List<dynamic> _readInQt(List<String> pages) {
   final file = File('${Directory.systemTemp.createTempSync('taskpulse-qt-').path}/notes.json')
     ..writeAsStringSync(jsonEncode(pages));
@@ -122,7 +119,6 @@ List<dynamic> _readInQt(List<String> pages) {
 
 final _hasQt = hasDesktop && Process.runSync(python, ['-c', 'import PySide6.QtWidgets']).exitCode == 0;
 
-/// Through the phone's editor, unchanged.
 String _through(String content) {
   final note = NoteDocument.parse(content);
   expect(note.readOnlyReason, isNull, reason: content);
@@ -134,40 +130,50 @@ Delta _delta(String content) => NoteDocument.parse(content).delta;
 void main() {
   group('reading', () {
     test('simple HTML', () {
-      expect(
-          _delta('<p>x</p>'), Delta()..insert('x\n'));
+      expect(_delta('<p>x</p>'), Delta()..insert('x\n'));
       expect(_delta(''), Delta()..insert('\n'));
       expect(_delta('just  text'), Delta()..insert('just text\n'));
       expect(
-          _delta('<h2>Title</h2>\n<p>a <b>b</b> <i>c</i> &amp; &eacute;<br>next</p>\n<ul><li>1<ul><li>2</li></ul></li></ul>'),
-          Delta()
-            ..insert('Title')
-            ..insert('\n', {'header': 2})
-            ..insert('a ')
-            ..insert('b', {'bold': true})
-            ..insert(' ')
-            ..insert('c', {'italic': true})
-            ..insert(' & é next\n1')
-            ..insert('\n', {'list': 'bullet', 'qt-list': '1'})
-            ..insert('2')
-            ..insert('\n', {'list': 'bullet', 'indent': 1, 'qt-list': '2'}));
+        _delta(
+          '<h2>Title</h2>\n<p>a <b>b</b> <i>c</i> &amp; &eacute;<br>next</p>\n<ul><li>1<ul><li>2</li></ul></li></ul>',
+        ),
+        Delta()
+          ..insert('Title')
+          ..insert('\n', {'header': 2})
+          ..insert('a ')
+          ..insert('b', {'bold': true})
+          ..insert(' ')
+          ..insert('c', {'italic': true})
+          ..insert(' & é next\n1')
+          ..insert('\n', {'list': 'bullet', 'qt-list': '1'})
+          ..insert('2')
+          ..insert('\n', {'list': 'bullet', 'indent': 1, 'qt-list': '2'}),
+      );
     });
 
     test('links lose the colour of the theme they were made in', () {
-      const qt = '<html><head><meta name="qrichtext"/></head><body><p><a href="https://x.y">'
+      const qt =
+          '<html><head><meta name="qrichtext"/></head><body><p><a href="https://x.y">'
           '<span style=" text-decoration: underline; color:#b85432;">here</span></a></p></body></html>';
-      expect(_delta(qt), Delta()..insert('here', {'link': 'https://x.y'})..insert('\n'));
+      expect(
+        _delta(qt),
+        Delta()
+          ..insert('here', {'link': 'https://x.y'})
+          ..insert('\n'),
+      );
     });
 
     test('list items whose bullet has a style of its own', () {
-      const qt = '<html><head><meta name="qrichtext"/></head><body><ul><li style=" font-weight:700;" '
+      const qt =
+          '<html><head><meta name="qrichtext"/></head><body><ul><li style=" font-weight:700;" '
           'style=" margin-top:4px; margin-bottom:0px;">a<span style=" font-weight:400;">b</span></li></ul></body></html>';
       expect(
-          _delta(qt),
-          Delta()
-            ..insert('a', {'bold': true})
-            ..insert('b')
-            ..insert('\n', {'list': 'bullet', 'qt-list': '1', 'qt-block': 'margin-top:4px;'}));
+        _delta(qt),
+        Delta()
+          ..insert('a', {'bold': true})
+          ..insert('b')
+          ..insert('\n', {'list': 'bullet', 'qt-list': '1', 'qt-block': 'margin-top:4px;'}),
+      );
     });
 
     test('what the phone cannot edit is named', () {
@@ -180,8 +186,10 @@ void main() {
     });
 
     test('plain text', () {
-      expect(plainText('<html><head><style>p{}</style></head><body><p>a&nbsp;b</p><p>&lt;c&gt;<br/>d</p></body></html>'),
-          'a b\n<c>\nd');
+      expect(
+        plainText('<html><head><style>p{}</style></head><body><p>a&nbsp;b</p><p>&lt;c&gt;<br/>d</p></body></html>'),
+        'a b\n<c>\nd',
+      );
     });
   });
 
@@ -201,7 +209,6 @@ void main() {
         ..insert('\n', {'list': 'ordered'});
       final html = NoteDocument.parse('').toHtml(edited);
       final again = _delta(html);
-      // Reading adds only the hidden list numbers.
       final visible = Delta();
       for (final op in again.toList()) {
         visible.insert(op.data, {...?op.attributes}..remove('qt-list'));
@@ -212,9 +219,11 @@ void main() {
 
     test('a list type only stays while the list is of that kind', () {
       final note = NoteDocument.parse('<ol type="a" start="3"><li>x</li></ol>');
-      String html(String kind) => note.toHtml(Delta()
-        ..insert('x')
-        ..insert('\n', {'list': kind, 'qt-list': '1|type=a|start=3'}));
+      String html(String kind) => note.toHtml(
+        Delta()
+          ..insert('x')
+          ..insert('\n', {'list': kind, 'qt-list': '1|type=a|start=3'}),
+      );
       expect(html('ordered'), contains('<ol type="a" start="3"'));
       expect(html('bullet'), contains('<ul style'));
     });
@@ -222,8 +231,14 @@ void main() {
     test('bold can be taken off text with a semi-bold font', () {
       final note = NoteDocument.parse('<p><span style="font-weight:600">x</span></p>');
       expect(note.delta.first.attributes, {'bold': true, extraStyleKey: 'font-weight:600;'});
-      expect(note.toHtml(Delta()..insert('x', {extraStyleKey: 'font-weight:600;'})..insert('\n')),
-          isNot(contains('font-weight')));
+      expect(
+        note.toHtml(
+          Delta()
+            ..insert('x', {extraStyleKey: 'font-weight:600;'})
+            ..insert('\n'),
+        ),
+        isNot(contains('font-weight')),
+      );
     });
   });
 
@@ -237,7 +252,6 @@ void main() {
       for (final (i, name) in notes.keys.indexed) {
         expect(seen[i + notes.length], seen[i], reason: name);
       }
-      // And again: nothing drifts with every save.
       for (final html in ours) {
         expect(_through(html), html);
       }
@@ -254,22 +268,27 @@ void main() {
     });
 
     test('notes written on the phone look right there', () {
-      final html = NoteDocument.parse('').toHtml(Delta()
-        ..insert('Head')
-        ..insert('\n', {'header': 2})
-        ..insert('b', {'bold': true})
-        ..insert('i', {'italic': true})
-        ..insert('u', {'underline': true})
-        ..insert('s', {'strike': true})
-        ..insert('l', {'link': 'https://x.y'})
-        ..insert('\n\none')
-        ..insert('\n', {'list': 'bullet'})
-        ..insert('in')
-        ..insert('\n', {'list': 'ordered', 'indent': 1})
-        ..insert('two')
-        ..insert('\n', {'list': 'bullet'}));
+      final html = NoteDocument.parse('').toHtml(
+        Delta()
+          ..insert('Head')
+          ..insert('\n', {'header': 2})
+          ..insert('b', {'bold': true})
+          ..insert('i', {'italic': true})
+          ..insert('u', {'underline': true})
+          ..insert('s', {'strike': true})
+          ..insert('l', {'link': 'https://x.y'})
+          ..insert('\n\none')
+          ..insert('\n', {'list': 'bullet'})
+          ..insert('in')
+          ..insert('\n', {'list': 'ordered', 'indent': 1})
+          ..insert('two')
+          ..insert('\n', {'list': 'bullet'}),
+      );
       final blocks = _readInQt([html]).single as List;
-      expect([for (final b in blocks) (b['runs'] as List).map((r) => r[0]).join()], ['Head', 'biusl', '', 'one', 'in', 'two']);
+      expect(
+        [for (final b in blocks) (b['runs'] as List).map((r) => r[0]).join()],
+        ['Head', 'biusl', '', 'one', 'in', 'two'],
+      );
       expect(blocks[0]['heading'], 2);
       expect(blocks[0]['runs'][0][1], containsPair('bold', true));
       final runs = blocks[1]['runs'] as List;
@@ -278,21 +297,29 @@ void main() {
       expect(runs[2][1]['underline'], isTrue);
       expect(runs[3][1]['strike'], isTrue);
       expect(runs[4][1]['link'], 'https://x.y');
-      expect([for (final b in blocks) (b['list'] as List?)?.take(3).toList()], [
-        null, null, null, //
-        ['ListDisc', 1, 0], ['ListDecimal', 2, 0], ['ListDisc', 1, 1],
-      ]);
+      expect(
+        [for (final b in blocks) (b['list'] as List?)?.take(3).toList()],
+        [
+          null,
+          null,
+          null,
+          ['ListDisc', 1, 0],
+          ['ListDecimal', 2, 0],
+          ['ListDisc', 1, 1],
+        ],
+      );
     });
 
     test('any editing on the phone reads the same there', () {
       final start = (made['notes'] as Map)['pasted'] as String;
-      // Qt itself merges repeated spaces in headings.
       String spaced(String text) => text.replaceAll(RegExp(' +'), ' ').trim();
       final pages = <String>[], expected = <List<Object?>>[];
       for (var seed = 0; seed < 60; seed++) {
         final random = Random(seed), note = NoteDocument.parse(seed.isEven ? start : '');
         final editor = QuillController(
-            document: Document.fromDelta(note.delta), selection: const TextSelection.collapsed(offset: 0));
+          document: Document.fromDelta(note.delta),
+          selection: const TextSelection.collapsed(offset: 0),
+        );
         for (var i = 0; i < 25; i++) {
           final end = editor.document.length - 1, at = random.nextInt(end + 1);
           final length = random.nextInt(min(8, end - at + 1));
@@ -302,7 +329,12 @@ void main() {
             editor.replaceText(at, length, text, TextSelection.collapsed(offset: at + text.length));
           } else {
             final format = [
-              Attribute.bold, Attribute.italic, Attribute.underline, Attribute.h2, Attribute.ul, Attribute.ol, //
+              Attribute.bold,
+              Attribute.italic,
+              Attribute.underline,
+              Attribute.h2,
+              Attribute.ul,
+              Attribute.ol,
               const LinkAttribute('https://x.y'),
             ][random.nextInt(7)];
             editor.formatSelection(random.nextInt(3) == 0 ? Attribute.clone(format, null) : format);
@@ -315,7 +347,12 @@ void main() {
           for (final (i, part) in parts.indexed) {
             if (i > 0) {
               final look = op.attributes ?? const {}, level = (look['indent'] as int? ?? 0) + 1;
-              lines.add([spaced(text), look['header'] ?? 0, look['list'] == null ? null : level, look['list'] == 'ordered']);
+              lines.add([
+                spaced(text),
+                look['header'] ?? 0,
+                look['list'] == null ? null : level,
+                look['list'] == 'ordered',
+              ]);
               text = '';
             }
             text += part;
@@ -329,10 +366,12 @@ void main() {
           [
             for (final b in page as List)
               [
-                spaced((b['runs'] as List).map((r) => r[0]).join()), b['heading'], (b['list'] as List?)?[1], //
+                spaced((b['runs'] as List).map((r) => r[0]).join()),
+                b['heading'],
+                (b['list'] as List?)?[1],
                 const ['ListDecimal', 'ListLowerAlpha'].contains((b['list'] as List?)?[0]),
-              ]
-          ]
+              ],
+          ],
       ];
       for (final (seed, lines) in expected.indexed) {
         expect(seen[seed], lines, reason: 'seed $seed');
@@ -340,29 +379,53 @@ void main() {
     });
 
     test('notes with tables and images are left alone', () {
-      final reasons = (made['extras'] as Map)
-          .map((name, html) => MapEntry('$name', NoteDocument.parse(html as String).readOnlyReason));
-      expect(reasons,
-          {'table': 'a table', 'image': 'an image', 'rule': 'a dividing line', 'code': 'a block of code'});
+      final reasons = (made['extras'] as Map).map(
+        (name, html) => MapEntry('$name', NoteDocument.parse(html as String).readOnlyReason),
+      );
+      expect(reasons, {'table': 'a table', 'image': 'an image', 'rule': 'a dividing line', 'code': 'a block of code'});
     });
+  });
+
+  test('a preview is the start of the words, however long the note', () {
+    String reference(String content) {
+      final text = plainText(content).replaceAll('\n', ' ');
+      return text.length <= 160 ? text : '${String.fromCharCodes(text.runes.take(160)).trimRight()}…';
+    }
+
+    final random = Random(4);
+    String words(int count) => [
+      for (var i = 0; i < count; i++)
+        ['tea &amp; milk', '<b>bold</b>', 'hindi \u0939\u093f', '\u{1F600}', 'a&nbsp;b', '&#8377;50', ' '][random
+            .nextInt(7)],
+    ].join(' ');
+    for (var i = 0; i < 60; i++) {
+      final head = i.isEven ? '<html><head><style>${'p { } ' * (i * 20)}</style></head><body>' : '';
+      final style = i % 3 == 0 ? '<style>p { } </p> ${'x ' * 2000}</style>' : '';
+      final content =
+          '$head$style${[for (var p = 0; p < i * 2; p++) '<p style=" margin:0px;">${words(random.nextInt(30))}</p>'].join('\n')}';
+      expect(previewText(content), reference(content));
+    }
+    expect(previewText(null), '');
   });
 
   group('NotesController', () {
     test('newest first, searches words and keeps the computer\'s fields', () async {
       final db = await signedInPhone();
       final notes = NotesController(db);
+      List<Object?> titles(Iterable<String> ids) => [for (final id in ids) db.notes.get(id)!['title']];
       final a = await db.notes.save({
-        'title': 'Trip', 'content': '<p>pack <b>boots</b></p>', 'is_sticky': true, //
-        'geometry': {'x': 1, 'y': 2, 'w': 300, 'h': 200}, 'future_field': 7,
+        'title': 'Trip',
+        'content': '<p>pack <b>boots</b></p>',
+        'is_sticky': true,
+        'geometry': {'x': 1, 'y': 2, 'w': 300, 'h': 200},
+        'future_field': 7,
       });
       await Future<void>.delayed(const Duration(milliseconds: 2));
       await notes.save(NotesController.draft(), title: 'Work', content: '<p>call</p>');
-      expect([for (final n in notes.all()) n['title']], ['Work', 'Trip']);
-      expect([for (final n in notes.search(' BOOTS ')) n['title']], ['Trip']);
-      expect([for (final n in notes.search('work')) n['title']], ['Work']);
-      expect(notes.search('span'), isEmpty);
-
-      // Another device renamed it while only the content was edited here.
+      expect(titles(notes.ids()), ['Work', 'Trip']);
+      expect(titles(notes.scan(' BOOTS ').nonNulls), ['Trip']);
+      expect(titles(notes.scan('work').nonNulls), ['Work']);
+      expect(notes.scan('span').nonNulls, isEmpty);
       await db.notes.save({...db.notes.get(a['id'])!, 'title': 'Long trip'});
       await notes.save(a, content: '<p>pack hats</p>');
       final now = db.notes.get('${a['id']}')!;
@@ -371,8 +434,8 @@ void main() {
       expect(now['is_sticky'], isTrue);
       expect(now['geometry'], {'x': 1, 'y': 2, 'w': 300, 'h': 200});
       expect(now['future_field'], 7);
-      expect(notes.search('hats'), hasLength(1));
-      expect(notes.search('boots'), isEmpty);
+      expect(notes.scan('hats').nonNulls, hasLength(1));
+      expect(notes.scan('boots').nonNulls, isEmpty);
 
       await notes.delete('${a['id']}');
       expect(db.notes.get('${a['id']}'), isNull);

@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 
-/** The rows of the Today widget. */
 class WidgetTasks : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent) = Rows(applicationContext)
 
@@ -44,10 +43,6 @@ class WidgetTasks : RemoteViewsService() {
     }
 }
 
-/**
- * Where a tap on a row goes: it ticks the task, or opens the app. Shows
- * nothing itself. Only an activity can do both, and a list has one target.
- */
 class WidgetTapActivity : Activity() {
     companion object {
         fun tick(date: String, task: WidgetTask): Intent =
@@ -69,7 +64,6 @@ class WidgetTapActivity : Activity() {
     }
 }
 
-/** Asked when the Today widget is added, and later through the widget's own settings. */
 class TodayWidgetSetup : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

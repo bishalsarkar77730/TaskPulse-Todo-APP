@@ -9,17 +9,14 @@ import '../../models/merge.dart';
 import '../../services/notifications.dart';
 import '../../widgets/widgets.dart';
 
-/// Adds a reminder, or edits [reminder].
 Future<void> showReminderForm(BuildContext context, [Json? reminder]) => showFormSheet<void>(
-      context,
-      title: reminder == null ? 'Add reminder' : 'Edit reminder',
-      builder: (_) => [_ReminderForm(page: context, reminder: reminder)],
-    );
+  context,
+  title: reminder == null ? 'Add reminder' : 'Edit reminder',
+  builder: (_) => [_ReminderForm(page: context, reminder: reminder)],
+);
 
 class _ReminderForm extends StatefulWidget {
   const _ReminderForm({required this.page, this.reminder});
-
-  /// Where to say that a reminder was deleted, once the sheet is gone.
   final BuildContext page;
   final Json? reminder;
 
@@ -71,93 +68,115 @@ class _ReminderFormState extends State<_ReminderForm> {
   }
 
   Future<void> _pickTime() async {
-    final picked =
-        await showTimePicker(context: context, initialTime: TimeOfDay(hour: _time.$1, minute: _time.$2));
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: _time.$1, minute: _time.$2),
+    );
     if (picked != null && mounted) setState(() => _time = (picked.hour, picked.minute));
   }
 
   @override
   Widget build(BuildContext context) {
     final muted = context.text.bodySmall?.copyWith(color: context.colors.muted);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Field(
-        'Remind me to',
-        child: TextField(
-          controller: _text,
-          autofocus: widget.reminder == null,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Drink water, stretch…'),
-        ),
-      ),
-      RadioGroup(
-        groupValue: _mode,
-        onChanged: (mode) => setState(() => _mode = mode!),
-        child: const RowGroup(children: [
-          RadioListTile(value: interval, title: Text('Every few minutes')),
-          RadioListTile(value: daily, title: Text('At a time of day')),
-        ]),
-      ),
-      const SizedBox(height: 16),
-      if (_mode == interval)
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         Field(
-          'Minutes between reminders',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(
-              controller: _minutes,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-              onChanged: (_) => setState(() {}),
+          'Remind me to',
+          child: TextField(
+            controller: _text,
+            autofocus: widget.reminder == null,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'Drink water, stretch…'),
+          ),
+        ),
+        RadioGroup(
+          groupValue: _mode,
+          onChanged: (mode) => setState(() => _mode = mode!),
+          child: const RowGroup(
+            children: [
+              RadioListTile(value: interval, title: Text('Every few minutes')),
+              RadioListTile(value: daily, title: Text('At a time of day')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (_mode == interval)
+          Field(
+            'Minutes between reminders',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _minutes,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final MapEntry(:key, :value) in _common.entries)
+                      ChoiceChip(
+                        label: Text(value),
+                        selected: _minutes.text == '$key',
+                        onSelected: (_) => setState(() => _minutes.text = '$key'),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
-              for (final MapEntry(:key, :value) in _common.entries)
-                ChoiceChip(
-                  label: Text(value),
-                  selected: _minutes.text == '$key',
-                  onSelected: (_) => setState(() => _minutes.text = '$key'),
-                ),
-            ]),
-          ]),
-        )
-      else ...[
-        Field(
-          'Time',
-          child: OutlinedButton.icon(
-            onPressed: _pickTime,
-            icon: const Icon(Icons.schedule, size: 20),
-            label: Text(formatTime(timeKey(_time.$1, _time.$2))),
+          )
+        else ...[
+          Field(
+            'Time',
+            child: OutlinedButton.icon(
+              onPressed: _pickTime,
+              icon: const Icon(Icons.schedule, size: 20),
+              label: Text(formatTime(timeKey(_time.$1, _time.$2))),
+            ),
           ),
-        ),
-        Field(
-          'Days',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(spacing: 8, children: [
-              for (final (i, name) in weekdays.indexed)
-                FilterChip(
-                  label: Text(name),
-                  selected: _days.contains(i),
-                  onSelected: (on) => setState(() => on ? _days.add(i) : _days.remove(i)),
+          Field(
+            'Days',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (i, name) in weekdays.indexed)
+                      FilterChip(
+                        label: Text(name),
+                        selected: _days.contains(i),
+                        onSelected: (on) => setState(() => on ? _days.add(i) : _days.remove(i)),
+                      ),
+                  ],
                 ),
-            ]),
-            Text(_days.isEmpty ? 'Every day. Choose days to limit it.' : 'Only on the chosen days.', style: muted),
-          ]),
-        ),
+                Text(_days.isEmpty ? 'Every day. Choose days to limit it.' : 'Only on the chosen days.', style: muted),
+              ],
+            ),
+          ),
+        ],
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(error, style: TextStyle(color: context.colors.negative)),
+            ),
+          ),
+        FilledButton(onPressed: _save, child: Text(widget.reminder == null ? 'Add reminder' : 'Save')),
+        if (widget.reminder != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton(
+              onPressed: _delete,
+              style: TextButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: context.colors.negative),
+              child: const Text('Delete reminder'),
+            ),
+          ),
       ],
-      if (_error case final error?)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Semantics(liveRegion: true, child: Text(error, style: TextStyle(color: context.colors.negative))),
-        ),
-      FilledButton(onPressed: _save, child: Text(widget.reminder == null ? 'Add reminder' : 'Save')),
-      if (widget.reminder != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: TextButton(
-            onPressed: _delete,
-            style: TextButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: context.colors.negative),
-            child: const Text('Delete reminder'),
-          ),
-        ),
-    ]);
+    );
   }
 }

@@ -1,14 +1,3 @@
-/// The password vault: master password, encryption, entries.
-///
-/// * `db.vault`: `{"key": "vault", "salt": <base64>, "verification": <Fernet token>}`
-/// * `db.passwords`: `{"id", "service", "url", "username", "password": <Fernet
-///   token>, "notes", "created_at", "updated_at"}`
-///
-/// Only the password is encrypted. The key is in memory only while the vault
-/// is unlocked. Decrypted passwords are handed to the caller and never kept,
-/// and nothing here may be logged.
-library;
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -26,7 +15,6 @@ import '../models/sync.dart';
 const minMasterLength = 8;
 const _symbols = r'!@#$%^&*';
 
-/// Why [password] is no good as a new master password, or null.
 String? masterPasswordProblem(String password, [String? repeated]) {
   if (password.isEmpty) return 'Enter a password.';
   if (password.runes.length < minMasterLength) return 'Use at least $minMasterLength characters.';
@@ -35,7 +23,6 @@ String? masterPasswordProblem(String password, [String? repeated]) {
   return null;
 }
 
-/// Something went wrong that the user can be told about.
 class VaultException implements Exception {
   const VaultException(this.message);
   final String message;
@@ -43,7 +30,6 @@ class VaultException implements Exception {
   String toString() => message;
 }
 
-/// A page asked for something while the vault was, or just got, locked.
 class VaultLocked extends VaultException {
   const VaultLocked() : super('The vault is locked.');
 }
@@ -60,16 +46,12 @@ class VaultController extends ChangeNotifier {
 
   final AppDatabase db;
   final Duration autoLockAfter, clearClipboardAfter;
-
-  /// Replaced in tests: the real one is slow on purpose.
   final Future<Fernet> Function(String master, List<int> salt) deriveKey;
 
   Fernet? _key;
-  String? _user, _salt; // what the key belongs to
-  var _attempt = 0; // grows when locking: an unlock under way then gives up
+  String? _user, _salt;
+  var _attempt = 0;
   Timer? _idle;
-
-  // ── state ────────────────────────────────────────────────────────────
 
   Json? get _config => db.userId == null ? null : db.vault.get('vault');
 
@@ -80,13 +62,11 @@ class VaultController extends ChangeNotifier {
 
   bool get isUnlocked => _key != null && _user == db.userId && _salt == _config?['salt'];
 
-  /// Why a vault can't be created right now, or null. Two vaults can never be
-  /// combined, so first make sure the user's database doesn't have one.
   String? get createProblem => switch (db.sync.state) {
-        SyncState.none || SyncState.synced => null,
-        SyncState.off => 'Turn on sync first, so TaskPulse can check whether you already have a vault in your database.',
-        _ => 'TaskPulse has to reach your database first, to check whether you already have a vault there.',
-      };
+    SyncState.none || SyncState.synced => null,
+    SyncState.off => 'Turn on sync first, so TaskPulse can check whether you already have a vault in your database.',
+    _ => 'TaskPulse has to reach your database first, to check whether you already have a vault there.',
+  };
 
   void lock() {
     _attempt++;
@@ -97,14 +77,12 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Somebody is using the vault: puts off locking it.
   void touch() {
     if (_key == null) return;
     _idle?.cancel();
     _idle = Timer(autoLockAfter, lock);
   }
 
-  /// Another account, or another vault came in through sync.
   void _check() {
     if (_key != null && !isUnlocked) lock();
   }
@@ -117,9 +95,6 @@ class VaultController extends ChangeNotifier {
     return key;
   }
 
-  // ── master password ──────────────────────────────────────────────────
-
-  /// Creates the vault and leaves it unlocked.
   Future<void> createMaster(String password) async {
     if (isInitialised) throw const VaultException('There is already a vault for this account.');
     final problem = masterPasswordProblem(password) ?? createProblem;
@@ -136,12 +111,10 @@ class VaultController extends ChangeNotifier {
       'salt': base64.encode(salt),
       'verification': key.encrypt(vaultVerificationText),
     };
-    _open(key, '${record['salt']}'); // first, so the vault is never seen as locked in between
+    _open(key, '${record['salt']}');
     await db.vault.save(record);
   }
 
-  /// Whether [password] was right. Throws [VaultLocked] if the vault was
-  /// locked, or replaced, while checking.
   Future<bool> unlock(String password) async {
     final config = _config;
     if (password.isEmpty || !isInitialised) return false;
@@ -153,7 +126,7 @@ class VaultController extends ChangeNotifier {
     } on WrongKeyException {
       return false;
     } on FormatException {
-      return false; // a damaged record
+      return false;
     }
     if (attempt != _attempt || db.userId != user || _config?['salt'] != config['salt']) throw const VaultLocked();
     _open(key, '${config['salt']}');
@@ -169,30 +142,24 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The first desktop version could leave an unencrypted copy of a password.
   Future<void> _scrubPlaintext() async {
     for (final entry in db.passwords.all()) {
       if ('${entry['_plain'] ?? ''}'.isNotEmpty) await db.passwords.save(entry..['_plain'] = null);
     }
   }
 
-  // ── entries ──────────────────────────────────────────────────────────
-
   static Json _public(Json record) => {
-        for (final field in const ['id', 'service', 'url', 'username', 'notes', 'created_at', 'updated_at'])
-          field: '${record[field] ?? ''}'
-      };
+    for (final field in const ['id', 'service', 'url', 'username', 'notes', 'created_at', 'updated_at'])
+      field: '${record[field] ?? ''}',
+  };
 
-  int get count => db.passwords.all().length;
-
-  /// Everything but the passwords, sorted by service.
   List<Json> entries([String query = '']) {
     if (!isUnlocked) return const [];
     final words = query.trim().toLowerCase();
     String order(Json e) => '${e['service']}\u0000${e['username']}'.toLowerCase();
     return [
       for (final record in db.passwords.all().map(_public))
-        if (['service', 'username', 'url'].any((f) => '${record[f]}'.toLowerCase().contains(words))) record
+        if (['service', 'username', 'url'].any((f) => '${record[f]}'.toLowerCase().contains(words))) record,
     ]..sort((a, b) => order(a).compareTo(order(b)));
   }
 
@@ -201,7 +168,6 @@ class VaultController extends ChangeNotifier {
     return record == null ? null : _public(record);
   }
 
-  /// The password itself. Show it briefly and forget it.
   String reveal(String id) {
     final key = _requireKey();
     final record = db.passwords.get(id);
@@ -218,8 +184,13 @@ class VaultController extends ChangeNotifier {
     if (username.trim().isEmpty) throw const VaultException('Enter a username or email.');
   }
 
-  Future<String> addEntry(
-      {required String service, required String username, required String password, String url = '', String notes = ''}) async {
+  Future<String> addEntry({
+    required String service,
+    required String username,
+    required String password,
+    String url = '',
+    String notes = '',
+  }) async {
     final key = _requireKey();
     _validate(service, username);
     if (password.isEmpty) throw const VaultException('Enter a password, or generate one.');
@@ -234,9 +205,14 @@ class VaultController extends ChangeNotifier {
     return '${record['id']}';
   }
 
-  /// Changes the given fields; null leaves a field as it is.
-  Future<void> updateEntry(String id,
-      {String? service, String? username, String? password, String? url, String? notes}) async {
+  Future<void> updateEntry(
+    String id, {
+    String? service,
+    String? username,
+    String? password,
+    String? url,
+    String? notes,
+  }) async {
     final key = _requireKey();
     final record = db.passwords.get(id);
     if (record == null) throw const VaultException('This entry was deleted.');
@@ -253,13 +229,11 @@ class VaultController extends ChangeNotifier {
     });
   }
 
-  /// Moves the entry, still encrypted, to Recently deleted.
   Future<void> deleteEntry(String id) async {
     _requireKey();
     await db.passwords.delete(id);
   }
 
-  /// Undoes [deleteEntry].
   Future<void> restoreEntry(String id) async {
     for (final item in db.trash.all()) {
       if (item['type'] == 'password' && (item['payload'] as Map?)?['id'] == id) {
@@ -269,11 +243,10 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  /// A random password with small and capital letters, digits and symbols.
-  static String generatePassword({int length = 18, bool symbols = true}) {
+  static String generatePassword({int length = 18}) {
     final random = Random.secure();
     const letters = 'abcdefghijklmnopqrstuvwxyz', digits = '0123456789';
-    final groups = [letters, letters.toUpperCase(), digits, if (symbols) _symbols];
+    final groups = [letters, letters.toUpperCase(), digits, _symbols];
     final alphabet = groups.join();
     while (true) {
       final password = [for (var i = 0; i < max(8, length); i++) alphabet[random.nextInt(alphabet.length)]].join();
@@ -281,11 +254,9 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  // ── clipboard ────────────────────────────────────────────────────────
-
   Timer? _clipboardTimer;
   AppLifecycleListener? _lifecycle;
-  Uint8List? _copied; // a hash is enough to recognise it
+  Uint8List? _copied;
 
   Future<void> copyPassword(String id) async {
     final password = reveal(id);
@@ -300,14 +271,12 @@ class VaultController extends ChangeNotifier {
     await Clipboard.setData(ClipboardData(text: '${entry(id)?['username'] ?? ''}'));
   }
 
-  /// Empties the clipboard unless something else was copied since.
   Future<void> _clearClipboard() async {
     final copied = _copied;
     if (copied == null) return;
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-    if (copied != _copied) return; // another password was copied meanwhile
+    if (copied != _copied) return;
     if (text == null || text.isEmpty) {
-      // Apps in the background can't see the clipboard: look again on return.
       _lifecycle ??= AppLifecycleListener(onResume: _clearClipboard);
       return;
     }

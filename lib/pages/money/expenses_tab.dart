@@ -1,13 +1,10 @@
-/// Every expense of the month, by day.
-library;
-
 import 'package:flutter/material.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/merge.dart';
-import '../../widgets/refresh.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'expense_sheet.dart';
@@ -25,20 +22,15 @@ class ExpensesTab extends StatefulWidget {
 class _ExpensesTabState extends State<ExpensesTab> {
   final _search = TextEditingController();
   String? _category;
-  late List<Json> _rows = _load();
 
-  List<Json> _load() => widget.fin.spends(month: widget.month)
-    ..sort((a, b) {
-      final byDay = '${b['date']}'.compareTo('${a['date']}');
-      return byDay != 0 ? byDay : '${a['where']}'.compareTo('${b['where']}');
-    });
-
-  // The page rebuilds when any data changes; typing only redraws this tab.
-  @override
-  void didUpdateWidget(ExpensesTab old) {
-    super.didUpdateWidget(old);
-    _rows = _load();
-  }
+  List<Json> get _rows => widget.fin.db.cached(
+    ('expenses', widget.month),
+    () => widget.fin.spends(month: widget.month)
+      ..sort((a, b) {
+        final byDay = '${b['date']}'.compareTo('${a['date']}');
+        return byDay != 0 ? byDay : '${a['where']}'.compareTo('${b['where']}');
+      }),
+  );
 
   @override
   void dispose() {
@@ -62,20 +54,23 @@ class _ExpensesTabState extends State<ExpensesTab> {
     for (final s in _rows.where((s) => _matches(s, words))) {
       days.putIfAbsent('${s['date']}', () => []).add(s);
     }
-    final keys = days.keys.toList();
-    return LayoutBuilder(builder: (context, size) {
-      final side = ((size.maxWidth - 720) / 2).clamp(0.0, double.infinity);
-      return PullToRefresh(
-          child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        key: const PageStorageKey('expenses'),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: pagePadding + EdgeInsets.symmetric(horizontal: side),
-        itemCount: keys.length + 1,
-        itemBuilder: (context, i) =>
-            i == 0 ? _header(context, days.values.expand((d) => d)) : _day(context, keys[i - 1], days[keys[i - 1]]!),
-      ));
-    });
+    return PageBody(
+      key: const PageStorageKey('expenses'),
+      children: [
+        _header(context, days.values.expand((d) => d)),
+        for (final MapEntry(key: day, value: rows) in days.entries) ...[
+          MoneySection(switch (DateTime.tryParse(day)) {
+            final date? => friendlyDate(date, now: widget.fin.clock()),
+            null => 'No date',
+          }, total: money(_total(rows))),
+          LazyRows(
+            count: rows.length,
+            keyOf: (i) => ValueKey('${rows[i]['id']}'),
+            row: (context, i) => _row(context, rows[i]),
+          ),
+        ],
+      ],
+    );
   }
 
   Widget _header(BuildContext context, Iterable<Json> shown) {
@@ -88,51 +83,50 @@ class _ExpensesTabState extends State<ExpensesTab> {
     }
     final present = {for (final s in _rows) _categoryOf(s), ?_category};
     final count = shown.length;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SizedBox(height: 8),
-      TextField(
-        controller: _search,
-        onChanged: (_) => setState(() {}),
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: 'Search expenses',
-          prefixIcon: const Icon(Icons.search, size: 20),
-          suffixIcon: _search.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(Icons.close, size: 20),
-                  onPressed: () => setState(_search.clear),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Search expenses',
+            prefixIcon: const Icon(Icons.search, size: 20),
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => setState(_search.clear),
+                  ),
+          ),
         ),
-      ),
-      const SizedBox(height: 8),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(spacing: 8, children: [
-          PickChip('All', selected: _category == null, onTap: () => setState(() => _category = null)),
-          for (final category in {...allCategories, ...present})
-            if (present.contains(category))
-              PickChip(category, selected: _category == category, onTap: () => setState(() => _category = category)),
-        ]),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        count == 0 ? 'Nothing matches.' : '$count ${count == 1 ? 'expense' : 'expenses'}, ${money(_total(shown))}',
-        style: context.text.bodySmall?.copyWith(color: context.colors.muted),
-      ),
-    ]);
-  }
-
-  Widget _day(BuildContext context, String day, List<Json> rows) {
-    final date = DateTime.tryParse(day);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      MoneySection(
-        date == null ? 'No date' : friendlyDate(date, now: widget.fin.clock()),
-        total: money(_total(rows)),
-      ),
-      RowGroup(children: [for (final s in rows) _row(context, s)]),
-    ]);
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            spacing: 8,
+            children: [
+              PickChip('All', selected: _category == null, onTap: () => setState(() => _category = null)),
+              for (final category in {...allCategories, ...present})
+                if (present.contains(category))
+                  PickChip(
+                    category,
+                    selected: _category == category,
+                    onTap: () => setState(() => _category = category),
+                  ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          count == 0 ? 'Nothing matches.' : '$count ${count == 1 ? 'expense' : 'expenses'}, ${money(_total(shown))}',
+          style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+        ),
+      ],
+    );
   }
 
   Widget _row(BuildContext context, Json spend) {
@@ -152,7 +146,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
       ),
       confirmDismiss: (_) async {
         if (fin.paymentOf(id) == null) return true;
-        await deleteExpense(this.context, fin, spend); // asks first
+        await deleteExpense(this.context, fin, spend);
         return false;
       },
       onDismissed: (_) => deleteExpense(this.context, fin, spend),

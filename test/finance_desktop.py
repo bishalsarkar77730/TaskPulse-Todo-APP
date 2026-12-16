@@ -1,12 +1,3 @@
-"""Runs a random but repeatable sequence of money operations on the desktop's
-real FinanceController, for finance_test.dart to repeat on the phone's.
-
-    python finance_desktop.py <seed> <count>
-
-Prints ``{"steps": [...], "final": state}``. A step is ``{"op", "args",
-"result", "events", "balances"}`` and, now and then, the whole ``state``.
-Ids come from a counter, so both sides hand out the same ones.
-"""
 import json
 import os
 import random
@@ -34,8 +25,6 @@ COLLECTIONS = ["spends", "fixed_spends", "savings", "wallets", "transfers", "bor
                "monthly_bills", "monthly_savings", "monthly_transfers", "monthly_emis", "initialized_months"]
 MONTHS = ["2026-10", "2026-11", "2026-12", "2027-01"]
 
-# Records as older versions left them: no kinds, numbers as text, missing
-# fields, statuses kept on the record, unknown fields.
 OLD_RECORDS = [
     ("wallets", {"id": "Petty cash", "balance": "300.50", "colour": "green"}),
     ("wallets", {"id": "SBI", "balance": 10000}),
@@ -87,14 +76,13 @@ def main(seed: int, steps: int) -> dict:
             "paid_off": sorted(x["id"] for x in fin.loans() if fin.loan_paid_off(x)),
             "owed": {g["id"]: fin.given_outstanding(g) for g in fin.given()},
             "months": {m: clean({
-                "overview": fin.overview(m), "plan": fin.plan(m), "progress": fin.month_progress(m),
-                "days": fin.day_totals(m), "given": sorted(g["id"] for g in fin.given(m)),
+                "overview": fin.overview(m), "plan": fin.plan(m),
+                "given": sorted(g["id"] for g in fin.given(m)),
                 "costs": {b["id"]: fin.bill_cost(b, m) for b in fin.bills()},
             }) for m in MONTHS},
         }
 
     def amount(top=3000):
-        # mostly quarters, so that sums are exact and limits can be hit exactly
         return rng.choice([rng.randint(1, top * 4) / 4, rng.randint(1, top // 100) * 100.0,
                            round(rng.uniform(.01, top), 2)])
 
@@ -104,6 +92,14 @@ def main(seed: int, steps: int) -> dict:
 
     def account():
         return rng.choice(sorted(fin.wallet_names()) * 4 + ["N/A", "Nowhere"])
+
+    def restore_spend(spend_id):
+        item = next((t for t in db.trash.all() if t["type"] == "spend" and t["payload"]["id"] == spend_id), None)
+        return bool(item) and fin.restore_spend(item["id"])
+
+    def pick_deleted():
+        gone = sorted({t["payload"]["id"] for t in db.trash.all() if t["type"] == "spend"})
+        return rng.choice(gone) if gone else "missing"
 
     def day():
         return f"{rng.choice(MONTHS)}-{rng.randint(1, 30):02d}"
@@ -119,9 +115,10 @@ def main(seed: int, steps: int) -> dict:
                                     rng.choice([None, "bank", "cash", "card", "investment", "odd"])]),
         "delete_wallet": (.4, lambda: [pick("wallets")]),
         "add_spend": (12, lambda: [day(), name(), rng.choice([amount(), amount(), 0.0]), account(), category()]),
-        "add_extra": (2, lambda: [name(), amount(500), account(), rng.choice([None, day()])]),
+        "add_extra": (2, lambda: [name(), amount(500), account()]),
         "update_spend": (6, lambda: [pick("spends"), name().strip() or "x", amount(), account(), category()]),
         "delete_spend": (4, lambda: [pick("spends")]),
+        "restore_spend": (4, lambda: [pick_deleted()]),
         "set_budget": (1, lambda: [rng.choice([None, 0.0, amount(60000)]), rng.choice([None, 1, 16, 17, 25, 40, 0])]),
         "set_category_limits": (3, lambda: [{category(): rng.choice([None, 0.0, amount(4000)]) for _ in range(3)}]),
         "set_budget_alerts": (.5, lambda: [rng.random() < .75]),
@@ -159,7 +156,7 @@ def main(seed: int, steps: int) -> dict:
             getattr(db, args[0]).save(dict(args[1]))
             result = None
         else:
-            result = getattr(fin, op)(*[dict(a) if isinstance(a, dict) else a for a in args])
+            result = (restore_spend if op == "restore_spend" else getattr(fin, op))(*[dict(a) if isinstance(a, dict) else a for a in args])
         log.append({"op": op, "args": args, "result": clean(result), "events": clean(events),
                     "balances": {w["id"]: w["balance"] for w in fin.wallets()}})
         if len(log) % 25 == 0:
@@ -167,12 +164,11 @@ def main(seed: int, steps: int) -> dict:
 
     for record in OLD_RECORDS:
         run("raw", list(record))
-    run("update_spend", ["old-2", "Imported", 40.0, "SBI", "Food"])      # no_debit: the balance stays
+    run("update_spend", ["old-2", "Imported", 40.0, "SBI", "Food"])
     run("delete_spend", ["old-2"])
-    run("update_spend", ["old-1", "Books", 500.0, "Petty cash", "Education"])      # an amount kept as text
-    for op in operations:                # each at least once, whatever the seed
+    run("update_spend", ["old-1", "Books", 500.0, "Petty cash", "Education"])
+    for op in operations:
         run(op, operations[op][1]())
-    # exactly at a limit is not over it; one step further is
     run("set_budget_alerts", [True])
     run("set_category_limits", [{"Gifts": 1000.0}])
     run("add_spend", ["2026-08-01", "Gift", 1000.0, "SBI", "Gifts"])

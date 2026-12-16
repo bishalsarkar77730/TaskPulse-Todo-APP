@@ -19,11 +19,11 @@ import 'support.dart';
 String _day(int offset) => dateKey(addDays(DateTime.now(), offset));
 
 Json _task(String text, {bool done = false, List<String> subtasks = const [], Json more = const {}}) => {
-      ...newTask(text),
-      'completed': done,
-      'subtasks': [for (final s in subtasks) newSubtask(s)],
-      ...more,
-    };
+  ...newTask(text),
+  'completed': done,
+  'subtasks': [for (final s in subtasks) newSubtask(s)],
+  ...more,
+};
 
 class _Notifications extends NotificationService {
   _Notifications(super.db);
@@ -34,35 +34,43 @@ class _Notifications extends NotificationService {
 
 extension on WidgetTester {
   Future<AppDatabase> phone([Map<String, List<Json>> days = const {}]) async => (await runAsync(() async {
-        final db = await signedInPhone();
-        await db.tasks.saveDays(days);
-        return db;
-      }))!;
+    final db = await signedInPhone();
+    await db.tasks.saveDays(days);
+    return db;
+  }))!;
 
-  Future<void> open(AppDatabase db, Widget page,
-      {Size size = const Size(412, 915), double textScale = 1, Brightness brightness = Brightness.light}) async {
+  Future<void> open(
+    AppDatabase db,
+    Widget page, {
+    Size size = const Size(412, 915),
+    double textScale = 1,
+    Brightness brightness = Brightness.light,
+  }) async {
     view
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(view.reset);
     _Notifications.asked = 0;
-    await pumpWidget(MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: db),
-        Provider<NotificationService>.value(value: _Notifications(db)),
-        ChangeNotifierProvider(create: (_) => WorkMode(db)),
-      ],
-      child: MaterialApp(
-        theme: buildTheme(brightness),
-        builder: (context, child) =>
-            MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
-        home: page,
+    await pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: db),
+          Provider<NotificationService>.value(value: _Notifications(db)),
+          ChangeNotifierProvider(create: (_) => WorkMode(db)),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(brightness),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: page,
+        ),
       ),
-    ));
+    );
     await pumpAndSettle();
   }
 
-  /// Lets writes reach the disk, and everything that waits for them finish.
   Future<void> settle() async {
     for (var i = 0; i < 8; i++) {
       await pumpAndSettle();
@@ -96,16 +104,14 @@ void main() {
     expect(find.text('Added to tomorrow'), findsOneWidget);
     final call = db.tasks.day(_day(1)).single;
     expect((call['text'], call['notif_enabled'], call['notif_time']), ('Call mom', true, '18:00'));
-    expect(_Notifications.asked, 1); // whether the phone may show reminders
-
-    // From the keyboard, and changing what was picked up.
+    expect(_Notifications.asked, 1);
     await tester.touch(find.byTooltip('Add task'));
     await tester.enterText(find.byType(TextField), 'Stretch every day at 7:00');
     await tester.pumpAndSettle();
     expect(find.text('"Stretch" · Today · 7:00 AM · Every day'), findsOneWidget);
     await tester.touch(find.widgetWithText(InputChip, 'Every day'));
     await tester.touch(find.text('Every weekday'));
-    await tester.touch(find.byTooltip('Remove').first); // the reminder
+    await tester.touch(find.byTooltip('Remove').first);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.settle();
     final first = dateKey(firstOccurrence(repeatRule('weekly', weekdays: [0, 1, 2, 3, 4]), dateOnly(DateTime.now())));
@@ -146,7 +152,13 @@ void main() {
     expect(find.text('Every 3 days, 4 times'), findsOneWidget);
     await tester.touch(find.text('Done'));
     await tester.touch(find.widgetWithText(FilledButton, 'Add task'));
-    expect([for (var i = 0; i < 13; i++) if (_texts(db, _day(i)).isNotEmpty) i], [0, 3, 6, 9]);
+    expect(
+      [
+        for (var i = 0; i < 13; i++)
+          if (_texts(db, _day(i)).isNotEmpty) i,
+      ],
+      [0, 3, 6, 9],
+    );
   });
 
   testWidgets('ticks tasks and subtasks', (tester) async {
@@ -154,7 +166,7 @@ void main() {
       today(): [
         _task('Pack', subtasks: ['Shirts', 'Charger']),
         _task('Read'),
-      ]
+      ],
     });
     await tester.open(db, const TodayPage());
     expect(find.text('0 of 4 done'), findsOneWidget);
@@ -165,7 +177,7 @@ void main() {
     await tester.touch(box('Pack'));
     expect(find.text('3 of 4 done'), findsOneWidget);
     expect(subtasksOf(db.tasks.day(today()).first).every((s) => s['completed'] == true), isTrue);
-    expect(find.text('Charger'), findsNothing); // a finished task folds up
+    expect(find.text('Charger'), findsNothing);
     await tester.touch(find.text('2/2'));
     expect(find.text('Charger'), findsOneWidget);
   });
@@ -173,8 +185,8 @@ void main() {
   testWidgets('edits a task', (tester) async {
     final db = await tester.phone({
       today(): [
-        _task('Pack', subtasks: ['Shirts', 'Charger'])
-      ]
+        _task('Pack', subtasks: ['Shirts', 'Charger']),
+      ],
     });
     await tester.open(db, const TodayPage());
     await tester.touch(find.text('Pack'));
@@ -182,7 +194,6 @@ void main() {
     await tester.touch(find.byTooltip('Remove subtask').first);
     await tester.touch(find.text('Add subtask'));
     await tester.enterText(find.widgetWithText(TextField, 'Subtask').last, 'Book');
-    // Drag the new one to the top.
     final handle = find.byIcon(Icons.drag_indicator).last;
     await tester.ensureVisible(handle);
     await tester.timedDrag(handle, const Offset(0, -80), const Duration(milliseconds: 500));
@@ -198,7 +209,7 @@ void main() {
 
   testWidgets('swiping deletes, and Undo brings it back', (tester) async {
     final db = await tester.phone({
-      today(): [_task('One'), _task('Two')]
+      today(): [_task('One'), _task('Two')],
     });
     await tester.open(db, const TodayPage());
     await tester.drag(find.text('One'), const Offset(-400, 0));
@@ -208,8 +219,6 @@ void main() {
     await tester.touch(find.text('Undo'));
     expect(_texts(db, today()), ['One', 'Two']);
     expect(find.text('One'), findsOneWidget);
-
-    // The last task too, from its edit sheet.
     await tester.runAsync(() => db.tasks.saveDay(today(), [_task('Last')]));
     await tester.pumpAndSettle();
     await tester.touch(find.text('Last'));
@@ -233,7 +242,7 @@ void main() {
 
     await tester.drag(find.text('Yoga'), const Offset(-400, 0));
     await tester.settle();
-    await tester.tapAt(const Offset(10, 10)); // changed my mind
+    await tester.tapAt(const Offset(10, 10));
     await tester.settle();
     expect((left(), find.text('Yoga').evaluate().length), (4, 1));
 
@@ -252,7 +261,7 @@ void main() {
 
   testWidgets("yesterday's tasks can be moved to today, and today's copied to tomorrow", (tester) async {
     final db = await tester.phone({
-      _day(-1): [_task('Post letter'), _task('Old', done: true)]
+      _day(-1): [_task('Post letter'), _task('Old', done: true)],
     });
     await tester.open(db, const TodayPage());
     expect(find.text('1 task left from yesterday'), findsOneWidget);
@@ -276,8 +285,9 @@ void main() {
     });
     await tester.open(db, const CalendarPage());
     Finder cell(DateTime day) => find.descendant(
-        of: find.byWidgetPredicate((w) => w is MonthGrid && w.month == DateTime(day.year, day.month)),
-        matching: find.text('${day.day}'));
+      of: find.byWidgetPredicate((w) => w is MonthGrid && w.month == DateTime(day.year, day.month)),
+      matching: find.text('${day.day}'),
+    );
     expect(find.text('Here'), findsOneWidget);
     await tester.touch(find.byTooltip('Next month'));
     expect(find.text('Here'), findsNothing);
@@ -291,13 +301,13 @@ void main() {
     await tester.touch(find.widgetWithText(FilledButton, 'Add task'));
     expect(_texts(db, dateKey(next)), ['Later', 'Pay rent']);
 
-    await tester.fling(find.byType(PageView), const Offset(300, 0), 1000); // back a month
+    await tester.fling(find.byType(PageView), const Offset(300, 0), 1000);
     await tester.settle();
-    expect(find.text('Here'), findsOneWidget); // today is chosen in its month
+    expect(find.text('Here'), findsOneWidget);
     for (var i = 0; i < 3; i++) {
       await tester.touch(find.byTooltip('Previous month'));
     }
-    expect(find.byTooltip('Add task'), findsNothing); // the past takes no new tasks
+    expect(find.byTooltip('Add task'), findsNothing);
     await tester.touch(find.byTooltip('Go to today'));
     expect(find.text('Here'), findsOneWidget);
     expect(find.text(friendlyDate(now)), findsOneWidget);
@@ -306,7 +316,7 @@ void main() {
   testWidgets('the calendar can open on a given day', (tester) async {
     final day = DateTime(2025, 3, 14);
     final db = await tester.phone({
-      dateKey(day): [_task('Long ago')]
+      dateKey(day): [_task('Long ago')],
     });
     await tester.open(db, CalendarPage(date: day));
     expect(find.text('Long ago'), findsOneWidget);
@@ -334,14 +344,31 @@ void main() {
       final db = await tester.phone({
         _day(-1): [for (var i = 0; i < 5; i++) _task('Something long that was left over from yesterday $i')],
         today(): [
-          _task('A task with quite a long name that needs several lines on a small phone',
-              subtasks: ['A subtask that is also far from short', 'Short'],
-              more: {'notif_enabled': true, 'notif_time': '18:30', 'urls': ['https://example.com/a/very/long/address']}),
+          _task(
+            'A task with quite a long name that needs several lines on a small phone',
+            subtasks: ['A subtask that is also far from short', 'Short'],
+            more: {
+              'notif_enabled': true,
+              'notif_time': '18:30',
+              'urls': ['https://example.com/a/very/long/address'],
+            },
+          ),
         ],
       });
-      await tester.runAsync(() => TaskController(db).add(today(), 'Repeats',
-          repeat: repeatRule('weekly', interval: 2, weekdays: [0, 2, 3, 5], count: 12), time: '10:00'));
-      Future<void> open(Widget page) => tester.open(db, KeyedSubtree(key: UniqueKey(), child: page), size: size, textScale: scale);
+      await tester.runAsync(
+        () => TaskController(db).add(
+          today(),
+          'Repeats',
+          repeat: repeatRule('weekly', interval: 2, weekdays: [0, 2, 3, 5], count: 12),
+          time: '10:00',
+        ),
+      );
+      Future<void> open(Widget page) => tester.open(
+        db,
+        KeyedSubtree(key: UniqueKey(), child: page),
+        size: size,
+        textScale: scale,
+      );
 
       await open(const TodayPage());
       await tester.touch(find.byTooltip('Add task'));
@@ -357,8 +384,11 @@ void main() {
         tester.state<NavigatorState>(find.byType(Navigator)).pop();
         await tester.pumpAndSettle();
       }
-      await tester.scrollUntilVisible(find.textContaining('A task with quite'), 100,
-          scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(
+        find.textContaining('A task with quite'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tapAt(tester.getTopLeft(find.textContaining('A task with quite')) + const Offset(5, 5));
       await tester.settle();
       await tester.touch(find.text('Add subtask'));
@@ -376,7 +406,8 @@ void main() {
     final db = await tester.phone();
     await tester.open(db, const CalendarPage());
     await tester.touch(find.byTooltip('Next month'));
-    String title() => '${tester.widget<Text>(find.descendant(of: find.byType(AppBar), matching: find.byType(Text)).first).semanticsLabel}';
+    String title() =>
+        '${tester.widget<Text>(find.descendant(of: find.byType(AppBar), matching: find.byType(Text)).first).semanticsLabel}';
     final before = title();
     await tester.open(db, const CalendarPage(), size: const Size(915, 412));
     expect(title(), before);

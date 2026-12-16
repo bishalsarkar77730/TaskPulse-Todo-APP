@@ -1,8 +1,3 @@
-/// Work mode: one tap keeps the chosen apps quiet for a while, except for
-/// chosen people. Settings belong to this phone and aren't synced; only what
-/// is on now may be shared with the computer, through [WorkMode.shared].
-library;
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -16,42 +11,30 @@ import 'work_session.dart';
 
 export 'work_session.dart';
 
-enum StartResult {
-  on,
+enum StartResult { on, needsSetup, timePassed }
 
-  /// No notification access, or no apps chosen.
-  needsSetup,
-
-  /// The mode ends at a time that has passed.
-  timePassed,
-}
-
-/// The screens of the phone's settings that Work mode sends people to.
 enum PhoneScreen { access, usage, overlay, app }
 
 class PhoneApp {
   const PhoneApp({required this.id, required this.name, this.icon, this.canPause = true});
   final String id, name;
-
-  /// A small PNG.
   final Uint8List? icon;
-
-  /// False for the phone, settings, home screen and keyboard.
   final bool canPause;
 }
 
 class WorkMode extends ChangeNotifier {
   WorkMode(AppDatabase db, {WorkPlatform? platform, this.now = DateTime.now})
-      : _platform = platform ??
-            (defaultTargetPlatform == TargetPlatform.android
-                ? AndroidWork()
-                : LocalWork(read: () => db.setting(_key), write: (state) => db.setSetting(_key, state))) {
+    : _platform =
+          platform ??
+          (defaultTargetPlatform == TargetPlatform.android
+              ? AndroidWork()
+              : LocalWork(read: () => db.setting(_key), write: (state) => db.setSetting(_key, state))) {
     _platform.onChanged = refresh;
     _lifecycle = AppLifecycleListener(onResume: refresh);
     refresh();
   }
 
-  static const _key = 'work_mode_phone'; // sync keeps what is shared under 'work_mode'
+  static const _key = 'work_mode_phone';
 
   final WorkPlatform _platform;
   final DateTime Function() now;
@@ -61,18 +44,9 @@ class WorkMode extends ChangeNotifier {
   bool _disposed = false;
   Timer? _repaint, _connecting;
 
-  // ── state ────────────────────────────────────────────────────────────
-
-  /// False until the state was read once.
   bool get loaded => _state.isNotEmpty;
-
-  /// An Android phone, where apps can be silenced; not on the iPhone.
   bool get isAndroid => _platform.silences;
-
-  /// Whether Work mode can silence apps here. Android 8 and later can.
   bool get supported => isAndroid && _state['supported'] != false;
-
-  /// Android's API level; 0 elsewhere.
   int get version => (_state['version'] as num?)?.toInt() ?? 0;
 
   bool get hasAccess => _state['access'] == true;
@@ -80,48 +54,34 @@ class WorkMode extends ChangeNotifier {
   bool get canReadContacts => _state['contacts'] == true;
   bool get hasUsageAccess => _state['usage'] == true;
   bool get hasOverlay => _state['overlay'] == true;
-
-  /// Whether held notifications come back at once when it is turned off.
   bool get returnsEarly => _state['returnsEarly'] == true;
 
   List<FocusMode> modes = presets;
-
-  /// The last used one, which a tap turns on.
   FocusMode get mode => modeById('${_state['lastMode']}') ?? modes.first;
   FocusMode? modeById(String id) => modes.where((m) => m.id == id).firstOrNull;
 
   ActiveBlock? _active;
-
-  /// What is on now, started by the user or by a schedule.
   ActiveBlock? get active => _active != null && now().isBefore(_active!.end) ? _active : null;
   bool get isOn => active != null;
   DateTime? get endsAt => active?.end;
   Phase? get phase => active?.phase(now());
 
-  /// Held since it was turned on, by the app's name.
-  Map<String, int> get heldCounts =>
-      {for (final e in (_state['held'] as Map? ?? const {}).entries) '${e.key}': (e.value as num).toInt()};
+  Map<String, int> get heldCounts => {
+    for (final e in (_state['held'] as Map? ?? const {}).entries) '${e.key}': (e.value as num).toInt(),
+  };
 
-  /// What was just over and hasn't been looked at.
   WorkRecord? get summary => _state['summary'] == null ? null : WorkRecord.fromMap(_map(_state['summary']));
 
-  /// Newest first, at most 30.
-  List<WorkRecord> get history =>
-      [for (final m in _state['history'] as List? ?? const []) WorkRecord.fromMap(_map(m))];
+  List<WorkRecord> get history => [for (final m in _state['history'] as List? ?? const []) WorkRecord.fromMap(_map(m))];
 
-  /// Focused minutes of sessions that ended on [day] or later.
+  int get streak => (_state['streak'] as num?)?.toInt() ?? 0;
   int focusedSince(DateTime day) => history.where((r) => !r.end.isBefore(day)).fold(0, (sum, r) => sum + r.minutes);
-
-  /// Access was given, but Android isn't running the service.
   bool _stalled = false;
-
-  /// On, but not able to hold anything.
   bool get needsAttention => supported && (active?.mode.apps.isNotEmpty ?? false) && (!hasAccess || _stalled);
 
   bool needsCallAccess(FocusMode m) => isAndroid && m.quietCalls && !(screensCalls && canReadContacts);
   bool needsPauseAccess(FocusMode m) => isAndroid && m.blocks && !(hasUsageAccess && hasOverlay);
 
-  /// Whether turning [m] on would do something.
   bool isReady(FocusMode m) =>
       !isAndroid || (supported && hasAccess && (m.apps.isNotEmpty || m.paused.isNotEmpty || m.quietCalls));
 
@@ -148,7 +108,6 @@ class WorkMode extends ChangeNotifier {
     _report();
   }
 
-  /// When the app has just started, Android needs a moment to connect.
   void _checkConnection() {
     if (!isOn || !hasAccess || _state['connected'] != false) {
       _connecting?.cancel();
@@ -162,8 +121,6 @@ class WorkMode extends ChangeNotifier {
     }
   }
 
-  /// Wakes up for each new minute and change. The state itself only depends
-  /// on the time.
   void _repaintLater() {
     _repaint?.cancel();
     final until = phase?.until;
@@ -189,8 +146,6 @@ class WorkMode extends ChangeNotifier {
     super.dispose();
   }
 
-  // ── turning on and off ───────────────────────────────────────────────
-
   Future<T?> _do<T>(String method, [Json arguments = const {}]) async {
     try {
       return await _platform.invoke(method, arguments) as T?;
@@ -204,9 +159,8 @@ class WorkMode extends ChangeNotifier {
     }
   }
 
-  /// With [mode], or the last used one.
   Future<StartResult> start({FocusMode? mode, FocusTask? task}) async {
-    await refresh(); // access may have been taken away
+    await refresh();
     final m = mode ?? this.mode;
     if (!isReady(m)) return StartResult.needsSetup;
     return switch (await _do<bool>('start', {'mode': m.id, 'by': 'phone', if (task != null) 'task': taskMap(task)})) {
@@ -216,20 +170,17 @@ class WorkMode extends ChangeNotifier {
     };
   }
 
-  /// A schedule that is on stays off until it would have ended.
   Future<void> stop() => _do('stop', {'by': 'phone'});
   Future<void> extend(int minutes) => _do('extend', {'minutes': minutes});
   Future<void> skipBreak() => _do('moveBreak');
   Future<void> extendBreak(int minutes) => _do('moveBreak', {'minutes': minutes});
   Future<void> summarySeen() => _do('summarySeen');
 
-  // ── modes ────────────────────────────────────────────────────────────
-
   Future<void> choose(FocusMode mode) => _do('choose', {'mode': mode.id});
 
   Future<void> _saveModes(List<FocusMode> next) {
     modes = next;
-    notifyListeners(); // switches move at once
+    notifyListeners();
     return _do('saveModes', {
       'modes': [for (final m in next) m.toMap()],
     });
@@ -237,16 +188,17 @@ class WorkMode extends ChangeNotifier {
 
   Future<void> save(FocusMode mode) => _saveModes([for (final m in modes) m.id == mode.id ? mode : m]);
 
-  /// A new mode, or a copy of [from] without its schedule: two modes at the
-  /// same time make no sense.
   Future<FocusMode> add({FocusMode? from}) async {
     final base = from == null ? 'New mode' : '${from.name} copy';
     var name = base;
     for (var i = 2; modes.any((m) => m.name == name); i++) {
       name = '$base $i';
     }
-    final added = (from ?? const FocusMode(id: '', name: ''))
-        .copyWith(id: 'm${now().microsecondsSinceEpoch}', name: name, schedules: const []);
+    final added = (from ?? const FocusMode(id: '', name: '')).copyWith(
+      id: 'm${now().microsecondsSinceEpoch}',
+      name: name,
+      schedules: const [],
+    );
     await _saveModes([...modes, added]);
     return added;
   }
@@ -255,44 +207,42 @@ class WorkMode extends ChangeNotifier {
     if (modes.length > 1) await _saveModes([...modes.where((m) => m.id != mode.id)]);
   }
 
-  // ── the phone ────────────────────────────────────────────────────────
-
-  /// Null until [listApps] was called.
   List<PhoneApp>? apps;
 
   Future<List<PhoneApp>> listApps() async {
     final found = await _platform.invoke('apps') as List? ?? const [];
     final list = [
       for (final a in found.cast<Map>())
-        PhoneApp(id: '${a['id']}', name: '${a['name']}', icon: a['icon'] as Uint8List?, canPause: a['canPause'] != false),
+        PhoneApp(
+          id: '${a['id']}',
+          name: '${a['name']}',
+          icon: a['icon'] as Uint8List?,
+          canPause: a['canPause'] != false,
+        ),
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     apps = list;
     if (!_disposed) notifyListeners();
     return list;
   }
 
-  /// Null for an app that isn't installed any more, or before [listApps].
   PhoneApp? app(String id) => apps?.where((a) => a.id == id).firstOrNull;
 
   Future<void> openSettings(PhoneScreen screen) => _do('open', {'screen': screen.name});
   Future<void> openAccessSettings() => openSettings(PhoneScreen.access);
 
-  /// The phone's own contact picker. Null if nobody was chosen.
   Future<Person?> pickContact() async => switch (await _do<Object>('pickContact')) {
-        final Map p => (name: '${p['name']}', phones: [for (final n in p['phones'] as List? ?? const []) '$n']),
-        _ => null,
-      };
+    final Map p => (name: '${p['name']}', phones: [for (final n in p['phones'] as List? ?? const []) '$n']),
+    _ => null,
+  };
 
   Future<void> askToScreenCalls() => _do<bool>('askCalls');
 
-  /// False if it was refused, which Android may do without asking.
   Future<bool> askForContacts() async {
     await _do<bool>('askContacts');
     await findPhones();
     return canReadContacts;
   }
 
-  /// Fills in the saved numbers of chosen people, for modes that silence calls.
   Future<void> findPhones() async {
     if (!canReadContacts) return;
     final names = {
@@ -301,7 +251,11 @@ class WorkMode extends ChangeNotifier {
           if (p.phones.isEmpty) p.name,
     };
     if (names.isEmpty) return;
-    final found = await _do<Map>('phones', {'names': [...names]}) ?? const {};
+    final found =
+        await _do<Map>('phones', {
+          'names': [...names],
+        }) ??
+        const {};
     if (found.values.every((numbers) => (numbers as List).isEmpty)) return;
     Person fill(Person p) =>
         p.phones.isNotEmpty ? p : (name: p.name, phones: [for (final n in found[p.name] as List? ?? const []) '$n']);
@@ -310,13 +264,8 @@ class WorkMode extends ChangeNotifier {
     ]);
   }
 
-  /// "added", "refused" or "unavailable".
   Future<String> addTile() async => await _do<String>('addTile') ?? 'unavailable';
 
-  // ── shared with the computer ─────────────────────────────────────────
-
-  /// Called after each change the user made on this phone, also one made in
-  /// the quick settings (as soon as the app runs). Not for schedules.
   void Function(Map<String, dynamic>)? onUserChange;
 
   Object? _reported;
@@ -328,8 +277,6 @@ class WorkMode extends ChangeNotifier {
     onUserChange?.call(shared!);
   }
 
-  /// The last session started or stopped by hand, with local ISO times.
-  /// `device` tells where that was done.
   Map<String, dynamic>? get shared {
     final change = _state['change'] as Map?;
     if (change == null) return null;
@@ -345,7 +292,6 @@ class WorkMode extends ChangeNotifier {
     };
   }
 
-  /// Starts or stops as the computer did. Ignores what is older or over.
   Future<void> applyShared(Map<String, dynamic> state) async {
     if (!loaded) await refresh();
     int? at(String key) => DateTime.tryParse('${state[key]}')?.millisecondsSinceEpoch;

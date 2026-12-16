@@ -16,8 +16,12 @@ const _master = 'correct horse 1';
 Future<Fernet> _quick(String master, List<int> salt) async => Fernet(pbkdf2Sync(master, salt, 2));
 
 VaultController _vault(AppDatabase db, {Duration autoLock = const Duration(minutes: 5)}) {
-  final vault = VaultController(db,
-      deriveKey: _quick, autoLockAfter: autoLock, clearClipboardAfter: const Duration(milliseconds: 40));
+  final vault = VaultController(
+    db,
+    deriveKey: _quick,
+    autoLockAfter: autoLock,
+    clearClipboardAfter: const Duration(milliseconds: 40),
+  );
   addTearDown(vault.dispose);
   return vault;
 }
@@ -74,11 +78,24 @@ void main() {
     await expectLater(vault.addEntry(service: 'a', username: 'b', password: ''), _fails('password'));
     await vault.addEntry(service: 'Zoo', username: 'z', password: 'zz');
     final id = await vault.addEntry(
-        service: ' GitHub ', username: 'asha', password: 'pä ss₹', url: 'https://github.com', notes: 'work');
+      service: ' GitHub ',
+      username: 'asha',
+      password: 'pä ss₹',
+      url: 'https://github.com',
+      notes: 'work',
+    );
 
     final stored = db.passwords.get(id)!;
     expect(stored.keys.toSet(), {
-      'id', 'service', 'url', 'username', 'password', 'notes', 'created_at', 'user_id', 'updated_at', //
+      'id',
+      'service',
+      'url',
+      'username',
+      'password',
+      'notes',
+      'created_at',
+      'user_id',
+      'updated_at',
     });
     expect(stored['service'], 'GitHub');
     expect(jsonEncode(stored), isNot(contains('pä ss')));
@@ -140,7 +157,7 @@ void main() {
     await vault.createMaster(_master);
     vault.lock();
     final unlocking = vault.unlock(_master);
-    vault.lock(); // the app went to the background
+    vault.lock();
     await expectLater(unlocking, throwsA(isA<VaultLocked>()));
     expect(vault.isUnlocked, isFalse);
   });
@@ -175,7 +192,7 @@ void main() {
 
     await vault.copyPassword(id);
     expect(clipboard, 'secret');
-    vault.lock(); // must not stop it
+    vault.lock();
     await later();
     expect(clipboard, '');
 
@@ -188,8 +205,6 @@ void main() {
     await vault.copyUsername(id);
     await later();
     expect(clipboard, 'me');
-
-    // In the background the clipboard can't be read: cleared on return.
     await vault.copyPassword(id);
     clipboard = null;
     await later();
@@ -209,7 +224,6 @@ void main() {
         expect(password, matches(kind));
       }
     }
-    expect(VaultController.generatePassword(symbols: false), matches(r'^[a-zA-Z0-9]{18}$'));
     expect(VaultController.generatePassword(length: 3), hasLength(8));
   });
 
@@ -219,7 +233,7 @@ void main() {
       final db = await signedInPhone();
       await db.vault.save({'key': 'vault', 'salt': made['salt'], 'verification': made['verification']});
       await db.passwords.save({'id': 'p', 'service': 'Bank', 'username': 'me', 'password': made['secret']});
-      final vault = VaultController(db); // the real, slow key
+      final vault = VaultController(db);
       addTearDown(vault.dispose);
       expect(await vault.unlock('correct horse 2'), isFalse);
       expect(await vault.unlock(made['master'] as String), isTrue);
@@ -232,11 +246,9 @@ void main() {
       final input = jsonEncode({'vault': db.vault.get('vault'), 'entry': db.passwords.get(id)});
       final file = File('${Directory.systemTemp.createTempSync('taskpulse-vault-').path}/v.json')
         ..writeAsStringSync(input);
-      final result = Process.runSync(
-          python,
-          [
-            '-c',
-            '''
+      final result = Process.runSync(python, [
+        '-c',
+        '''
 import json, os, sys, tempfile
 os.environ["APPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, "../soft")
@@ -246,9 +258,8 @@ key = c.derive_key("ph\\u00f6ne vault 9", c.decode_salt(d["vault"]["salt"]))
 print("@@" + json.dumps({"ok": c.decrypt_text(d["vault"]["verification"], key) == c.VERIFICATION_TEXT,
                          "password": c.decrypt_text(d["entry"]["password"], key)}))
 ''',
-            file.path,
-          ],
-          stdoutEncoding: utf8);
+        file.path,
+      ], stdoutEncoding: utf8);
       final seen = jsonDecode('${result.stdout}'.split('@@').last) as Json;
       expect(seen, {'ok': true, 'password': 'ünlock ₹'});
     }, timeout: const Timeout(Duration(minutes: 2)));

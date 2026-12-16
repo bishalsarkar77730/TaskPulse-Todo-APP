@@ -1,6 +1,3 @@
-/// Connecting the account to the user's own MongoDB database.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -41,7 +38,6 @@ class _DatabaseFormState extends State<_DatabaseForm> {
       _busy = true;
       _problem = null;
     });
-    // The sheet can be swiped away meanwhile; the result is told either way.
     final messenger = ScaffoldMessenger.of(context);
     void tell(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
     try {
@@ -72,22 +68,26 @@ class _DatabaseFormState extends State<_DatabaseForm> {
     final muted = TextStyle(color: context.colors.muted);
     return PopScope(
       canPop: !_busy,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
             'Paste the connection string of a MongoDB database you own. TaskPulse copies your data there and keeps '
             'it in sync. If you already use this database on your computer, the data from both is combined.',
-            style: muted),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _help,
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.only(right: 8)),
-            icon: const Icon(Icons.open_in_new, size: 18),
-            label: const Text('How to get a free one'),
+            style: muted,
           ),
-        ),
-        const SizedBox(height: 8),
-        Field('Connection string',
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _help,
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.only(right: 8)),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('How to get a free one'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Field(
+            'Connection string',
             child: SecretField(
               controller: _uri,
               enabled: !_busy,
@@ -97,21 +97,28 @@ class _DatabaseFormState extends State<_DatabaseForm> {
               textInputAction: TextInputAction.done,
               onChanged: (_) => setState(() => _problem = null),
               onSubmitted: (_) => _connect(),
-            )),
-        Text(
+            ),
+          ),
+          Text(
             'In MongoDB Atlas, Network Access must allow access from anywhere (0.0.0.0/0), because a phone\'s address '
             'keeps changing. Only the database password then protects your data, so use a long, random one.',
-            style: muted),
-        const SizedBox(height: 16),
-        FormProblem(_problem),
-        SubmitButton('Connect',
-            busyLabel: 'Combining your data…', busy: _busy, onPressed: _uri.text.trim().isEmpty ? null : _connect),
-        if (_busy)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text('This can take a minute.', style: muted, textAlign: TextAlign.center),
+            style: muted,
           ),
-      ]),
+          const SizedBox(height: 16),
+          FormProblem(_problem),
+          SubmitButton(
+            'Connect',
+            busyLabel: 'Combining your data…',
+            busy: _busy,
+            onPressed: _uri.text.trim().isEmpty ? null : _connect,
+          ),
+          if (_busy)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text('This can take a minute.', style: muted, textAlign: TextAlign.center),
+            ),
+        ],
+      ),
     );
   }
 }

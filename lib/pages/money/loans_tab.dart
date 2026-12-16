@@ -1,8 +1,6 @@
-/// Loans you pay back every month, and money you have lent.
-library;
-
 import 'package:flutter/material.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
@@ -18,29 +16,42 @@ class LoansTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final loans = byName(fin.loans(), 'where'), given = byName(fin.given(month: month), 'person');
-    final statuses = fin.emiStatusesIn(month);
+    final (loans, given, statuses) = fin.db.cached((
+      'loans',
+      month,
+    ), () => (byName(fin.loans(), 'where'), byName(fin.given(month: month), 'person'), fin.emiStatusesIn(month)));
     final monthly = loans
         .where((l) => !FinanceController.loanPaidOff(l))
         .fold(0.0, (sum, l) => sum + toDouble(l['monthly_pay']));
     final owed = given.fold(0.0, (sum, g) => sum + FinanceController.outstanding(g));
-    return PageBody(key: const PageStorageKey('loans'), children: [
-      MoneySection('Loans and EMIs', total: loans.isEmpty ? null : '${money(monthly)} a month'),
-      RowsOr('No loans. Add an EMI to track its monthly payment.', [
-        for (final loan in loans) _loan(context, loan, FinanceController.statusIn(statuses, loan['id'])),
-      ]),
-      MoneySection('Money lent',
-          action: SectionAction('Add entry', onPressed: () => showGivenForm(context, fin, month))),
-      RowsOr('Nothing lent out. Entries stay listed until the money is returned.', [
-        for (final entry in given) _given(context, entry),
-      ]),
-      if (owed > 0) Note('${money(owed)} still owed to you.'),
-    ]);
+    return PageBody(
+      key: const PageStorageKey('loans'),
+      children: [
+        MoneySection('Loans and EMIs', total: loans.isEmpty ? null : '${money(monthly)} a month'),
+        rowsOr(
+          context,
+          'No loans. Add an EMI to track its monthly payment.',
+          loans,
+          (loan) => _loan(context, loan, FinanceController.statusIn(statuses, loan['id'])),
+        ),
+        MoneySection(
+          'Money lent',
+          action: SectionAction('Add entry', onPressed: () => showGivenForm(context, fin, month)),
+        ),
+        rowsOr(
+          context,
+          'Nothing lent out. Entries stay listed until the money is returned.',
+          given,
+          (entry) => _given(context, entry),
+        ),
+        if (owed > 0) Note('${money(owed)} still owed to you.'),
+      ],
+    );
   }
 
   Widget _loan(BuildContext context, Json loan, String status) {
     final id = '${loan['id']}', paidOff = FinanceController.loanPaidOff(loan), months = loan['month_rem'];
-    final progress = paidOff ? 1.0 : fin.loanProgress(loan);
+    final progress = paidOff ? 1.0 : fin.db.cached(('loan', id), () => fin.loanProgress(loan));
     return MoneyRow(
       title: '${loan['where'] ?? ''}',
       tag: paidOff ? const Tag('Paid off', tone: Tone.positive) : null,
@@ -52,8 +63,7 @@ class LoansTab extends StatelessWidget {
       amount: money(loan['monthly_pay']),
       below: progress == null ? null : UsageBar(progress, color: context.colors.positive),
       actions: [
-        StatusMenu(
-            status: status, options: emiStatuses, onChanged: (status) => fin.setEmiStatus(id, month, status)),
+        StatusMenu(status: status, options: emiStatuses, onChanged: (status) => fin.setEmiStatus(id, month, status)),
       ],
       onTap: () => showLoanForm(context, fin, loan: loan),
     );
@@ -92,26 +102,31 @@ void showLoanForm(BuildContext context, FinanceController fin, {Json? loan}) {
       TextItem('where', 'Name', loan?['where'], hint: 'Lender or purpose'),
       AmountItem('monthly_pay', 'Monthly payment', loan?['monthly_pay']),
       AmountItem('amount_rem', 'Amount remaining', loan?['amount_rem']),
-      NumberItem('month_rem', 'Months left', loan?['month_rem'],
-          help: 'Marking a month paid counts this and the amount down.'),
+      NumberItem(
+        'month_rem',
+        'Months left',
+        loan?['month_rem'],
+        help: 'Marking a month paid counts this and the amount down.',
+      ),
       AccountItem('source', 'Paid from', loan?['source'] ?? fin.defaultAccount(), fin.accountChoices()),
     ],
     validate: (v) => v['where'] == ''
         ? 'Give the loan a name.'
         : v['amount_rem'] > 0 && v['month_rem'] == 0
-            ? 'Enter how many months are left.'
-            : null,
-    onSave: (v) =>
-        fin.saveLoan(v['where'], v['amount_rem'], v['month_rem'], v['monthly_pay'], v['source'], id: id),
+        ? 'Enter how many months are left.'
+        : null,
+    onSave: (v) => fin.saveLoan(v['where'], v['amount_rem'], v['month_rem'], v['monthly_pay'], v['source'], id: id),
     deleteLabel: 'Delete loan',
     onDelete: id == null
         ? null
         : () async {
-            if (await confirm(context,
-                title: 'Delete ${loan!['where']}?',
-                message: 'Every month it was marked paid is refunded to its account.',
-                action: 'Delete',
-                destructive: true)) {
+            if (await confirm(
+              context,
+              title: 'Delete ${loan!['where']}?',
+              message: 'Every month it was marked paid is refunded to its account.',
+              action: 'Delete',
+              destructive: true,
+            )) {
               fin.deleteLoan(id);
             }
           },
@@ -126,25 +141,44 @@ void showGivenForm(BuildContext context, FinanceController fin, String month, {J
     items: [
       TextItem('person', 'Person', entry?['person']),
       AmountItem('amount', 'Amount', entry?['amount']),
-      AmountItem('returned', 'Returned so far', entry?['returned'],
-          help: 'When the full amount is back, the entry is marked returned.'),
+      AmountItem(
+        'returned',
+        'Returned so far',
+        entry?['returned'],
+        help: 'When the full amount is back, the entry is marked returned.',
+      ),
       TextItem('purpose', 'Purpose', entry?['purpose'], hint: 'Optional'),
-      AccountItem('source', 'Given from', entry?['source'] ?? fin.defaultAccount(), fin.accountChoices(),
-          help: 'For your records; the balance doesn\'t change.'),
+      AccountItem(
+        'source',
+        'Given from',
+        entry?['source'] ?? fin.defaultAccount(),
+        fin.accountChoices(),
+        help: 'For your records; the balance doesn\'t change.',
+      ),
       ChoiceItem('status', 'Status', entry?['status'] ?? pending, givenStatuses),
     ],
     validate: (v) => v['person'] == '' ? 'Enter who you gave it to.' : null,
-    onSave: (v) => fin.saveGiven(month, v['person'], v['amount'], v['returned'], v['purpose'], v['source'],
-        status: v['status'], id: id),
+    onSave: (v) => fin.saveGiven(
+      month,
+      v['person'],
+      v['amount'],
+      v['returned'],
+      v['purpose'],
+      v['source'],
+      status: v['status'],
+      id: id,
+    ),
     deleteLabel: 'Delete entry',
     onDelete: id == null
         ? null
         : () async {
-            if (await confirm(context,
-                title: 'Delete entry?',
-                message: 'The record of what ${entry!['person']} owes you is removed.',
-                action: 'Delete',
-                destructive: true)) {
+            if (await confirm(
+              context,
+              title: 'Delete entry?',
+              message: 'The record of what ${entry!['person']} owes you is removed.',
+              action: 'Delete',
+              destructive: true,
+            )) {
               fin.deleteGiven(id);
             }
           },

@@ -1,5 +1,3 @@
-// The app must behave exactly like the desktop software. These tests run the
-// software's own Python code and compare.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +7,7 @@ import 'package:taskpulse/models/merge.dart';
 import 'support.dart';
 
 void main() {
-  if (!hasDesktop) return; // the software's code isn't on this machine
+  if (!hasDesktop) return;
   late Json made;
   setUpAll(() async => made = await desktop(['fixtures']));
 
@@ -20,7 +18,7 @@ void main() {
     final ours = await hashPassword(password, iterations: 1000);
     expect(await verifyPassword(password, ours), isTrue);
     expect(ours, isNot(await hashPassword(password, iterations: 1000)), reason: 'salted');
-    const legacy = '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8'; // sha256("password")
+    const legacy = '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8';
     expect(await verifyPassword('password', legacy), isTrue);
     expect(await verifyPassword('x', null), isFalse);
     expect(await verifyPassword('x', r'pbkdf2_sha256$bad'), isFalse);

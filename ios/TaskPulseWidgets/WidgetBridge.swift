@@ -1,13 +1,10 @@
-// Belongs to the app (Runner), not to the widgets. The other side is
-// lib/services/home_widgets.dart.
-
 import Flutter
 import WidgetKit
 
 final class WidgetBridge {
   static let shared = WidgetBridge()
 
-  private static let actions: Set<String> = ["add_task", "add_expense", "add_note", "work_mode"]
+  private static let actions: Set<String> = ["add_task", "add_expense", "add_note"]
   private var channel: FlutterMethodChannel?
   private var waiting: String?
 
@@ -17,7 +14,6 @@ final class WidgetBridge {
     self.channel = channel
   }
 
-  /// A link from the Quick add widget. False if it is something else.
   @discardableResult
   func open(_ url: URL) -> Bool {
     guard url.scheme == "taskpulse", let action = url.host, Self.actions.contains(action) else { return false }
@@ -41,7 +37,7 @@ final class WidgetBridge {
       WidgetCenter.shared.reloadTimelines(ofKind: "today")
       result(nil)
     case "ticks":
-      result([Any]())  // tasks can't be ticked on this widget
+      result([Any]())
     case "takeLaunchAction":
       result(waiting)
       waiting = nil

@@ -18,12 +18,7 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
-/**
- * Work mode's settings and state, shared by the app, the services and the
- * tile, all in one process and on the main thread. Kept in private
- * preferences, so that it works without the app being open.
- */
-@SuppressLint("StaticFieldLeak") // the application's context
+@SuppressLint("StaticFieldLeak")
 object WorkStore {
     private lateinit var app: Context
     private val prefs by lazy { app.getSharedPreferences("work_mode", Context.MODE_PRIVATE) }
@@ -33,36 +28,31 @@ object WorkStore {
     var lastMode = "work"
         private set
 
-    /** The user's last start or stop, for the computer. */
     private var change: Map<String, Any?>? = null
 
     private var run: Run? = null
     private var seen = 0L
 
-    /** What was held since [run] began: a fingerprint of each notification -> its app. */
     private var held = mapOf<String, String>()
 
-    /** Fingerprints of held notifications that haven't come back, of earlier runs too. */
     var waiting = setOf<String>()
         private set
     private var summary: Map<String, Any?>? = null
     private var history = listOf<Map<String, Any?>>()
 
-    /** The last announced block and whether it was a break. */
+    var streak = 0
+        private set
+
     private var announced = ""
     private var nextChange: Long? = null
 
-    /** What ended during the current [update]. */
     private var justDone: Map<String, Any?>? = null
 
-    /** The computer ended it and shows the summary itself. */
     private var endedElsewhere = false
     private var endedEarly = false
 
-    /** Tells the open app to read [state] again. */
     var onChange: (() -> Unit)? = null
 
-    /** The app is on screen: no notifications needed. */
     var visible = false
         set(value) {
             field = value
@@ -98,6 +88,7 @@ object WorkStore {
         waiting = (m["waiting"] as? List<String>).orEmpty().toSet()
         summary = m["summary"] as? Map<String, Any?>
         history = (m["history"] as? List<Map<String, Any?>>).orEmpty()
+        streak = (m["streak"] as? Number)?.toInt() ?: 0
         announced = m["announced"] as? String ?: ""
     }
 
@@ -107,13 +98,11 @@ object WorkStore {
             "skipUntil" to rules.skipUntil, "cycle" to rules.cycle?.toMap(), "lastMode" to lastMode,
             "change" to change, "run" to run?.toMap(), "seen" to seen, "held" to held,
             "waiting" to waiting.toList(), "summary" to summary, "history" to history, "announced" to announced,
+            "streak" to streak,
         )
         prefs.edit().putString("state", JSONUtil.wrap(state).toString()).apply()
     }
 
-    // ── keeping up with time ─────────────────────────────────────────────
-
-    /** Cheap: does something only when a block or break has begun or ended. */
     fun tickIfDue() {
         if (nextChange?.let { System.currentTimeMillis() >= it } == true) tick()
     }
@@ -151,15 +140,15 @@ object WorkStore {
         if (done.until - done.from < MINUTE) return
         val entry = mapOf(
             "start" to done.from, "end" to done.until, "mode" to done.name,
-            "minutes" to done.worked / MINUTE, "held" to held.size,
+            "minutes" to done.worked / MINUTE, "held" to held.size, "early" to endedEarly,
         )
         history = (listOf(entry) + history).take(30)
+        streak = if (endedEarly) 0 else streak + 1
         if (endedElsewhere) return
-        summary = entry + mapOf("apps" to counts(), "task" to done.task, "early" to endedEarly)
+        summary = entry + mapOf("apps" to counts(), "task" to done.task)
         justDone = summary
     }
 
-    /** Held notifications per app, by the app's name. */
     private fun counts(): Map<String, Int> = held.values.groupingBy(::label).eachCount()
 
     fun label(pkg: String): String = try {
@@ -168,7 +157,6 @@ object WorkStore {
         pkg
     }
 
-    /** A quiet notification when a break begins or ends and when it is over, if the app isn't open. */
     private fun announce(now: Long) {
         val active = active(now)
         val phase = active?.phase(now)
@@ -190,8 +178,6 @@ object WorkStore {
         }
     }
 
-    // ── what the user does ───────────────────────────────────────────────
-
     fun saveModes(modes: List<Mode>) {
         require(modes.isNotEmpty() && modes.size <= 50 && modes.map { it.id }.toSet().size == modes.size) { "bad modes" }
         update {
@@ -200,7 +186,6 @@ object WorkStore {
         }
     }
 
-    /** [by] is "phone" for the user, "computer" for a state from there. False if its end time has passed. */
     fun start(
         modeId: String, task: Map<String, String>? = null, by: String = "phone",
         startedAt: Long? = null, endsAt: Long? = null, changedAt: Long? = null,
@@ -211,6 +196,7 @@ object WorkStore {
         require(end > now && end <= now + 25 * 60 * MINUTE) { "bad end" }
         update {
             lastMode = modeId
+            endedEarly = rules.session?.let { it.startedAt <= now && isEarly(it.endsAt, now) } == true
             rules = rules.copy(session = Session(modeId, minOf(startedAt ?: now, now), end, task), cycle = null)
             note(true, changedAt ?: now, by)
         }
@@ -224,11 +210,10 @@ object WorkStore {
 
     fun stop(by: String = "phone", changedAt: Long? = null) = update { now ->
         endedElsewhere = by == "computer"
-        endedEarly = true
+        endedEarly = active(now)?.let { isEarly(it.end, now) } == true
         val wasManual = rules.session != null
         if (wasManual) note(false, changedAt ?: now, by)
         rules = rules.copy(session = null)
-        // Off means off: also the schedule, until it would have ended.
         if (by == "phone") active(now)?.let { rules = rules.copy(skipUntil = it.end) }
     }
 
@@ -238,7 +223,6 @@ object WorkStore {
         note(true, now, "phone")
     }
 
-    /** Back to work now, or, with [minutes], that much later. */
     fun moveBreak(minutes: Int?) = update { now ->
         val active = active(now) ?: return@update
         val phase = active.phase(now)
@@ -258,8 +242,6 @@ object WorkStore {
         )
     }
 
-    // ── what the listener reports ────────────────────────────────────────
-
     fun hold(key: String, pkg: String, counted: Boolean) {
         val mark = mark(key)
         waiting = waiting + mark
@@ -270,7 +252,6 @@ object WorkStore {
 
     fun isWaiting(key: String) = mark(key) in waiting
 
-    /** Forgets what is no longer waiting. */
     fun keepWaiting(keys: Collection<String>) {
         val still = keys.map(::mark).toSet() intersect waiting
         if (still != waiting) {
@@ -279,11 +260,8 @@ object WorkStore {
         }
     }
 
-    /** A notification's key can contain a chat's number, so only its hash is kept. */
     private fun mark(key: String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest(key.toByteArray()).take(9).joinToString("") { "%02x".format(it) }
-
-    // ── for the app ──────────────────────────────────────────────────────
 
     fun state(): Map<String, Any?> {
         val active = active()
@@ -296,14 +274,12 @@ object WorkStore {
                 )
             },
             "held" to counts(), "summary" to summary, "history" to history, "change" to change,
+            "streak" to streak,
         )
     }
 
-    // ── alarm and notifications ──────────────────────────────────────────
-
     fun time(at: Long): String = SimpleDateFormat("h:mm a", Locale.US).format(Date(at))
 
-    /** Only for the quiet notifications and the tile; may be late while the phone sleeps. */
     private fun setAlarm() {
         val alarms = app.getSystemService(AlarmManager::class.java)
         val intent = PendingIntent.getBroadcast(app, 0, Intent(app, WorkAlarm::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

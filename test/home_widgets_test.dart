@@ -1,5 +1,3 @@
-// The home screen widgets' data, ticks made there, forms opened from there,
-// and the app working without a screen.
 import 'dart:async';
 import 'dart:io';
 
@@ -13,6 +11,7 @@ import 'package:taskpulse/models/database.dart';
 import 'package:taskpulse/models/merge.dart';
 import 'package:taskpulse/models/store.dart';
 import 'package:taskpulse/models/sync.dart';
+import 'package:taskpulse/pages/money/money_page.dart';
 import 'package:taskpulse/pages/notes/note_editor.dart';
 import 'package:taskpulse/pages/work_mode/work_mode_page.dart';
 import 'package:taskpulse/services/app_host.dart';
@@ -25,13 +24,11 @@ import 'app_test.dart' show QuietNotifications;
 import 'support.dart';
 
 class FakeWidgets implements WidgetPlatform {
-  final saved = <Json?>[]; // null: cleared
+  final saved = <Json?>[];
   var waiting = <Json>[];
   final checks = <bool>[];
   String? action;
   void Function()? launched;
-
-  /// The app ended before the phone forgot the ticks.
   bool forgetful = false;
 
   Json? get shown => saved.last;
@@ -69,10 +66,11 @@ class FakeWidgets implements WidgetPlatform {
   Future<void> checkRegularly(bool on) async => checks.add(on);
 }
 
-/// An Android phone with notification access.
 class FakeWork implements WorkPlatform {
   bool access = true;
-  List<FocusMode> modes = [presets.first.copyWith(apps: {'com.chat'})];
+  List<FocusMode> modes = [
+    presets.first.copyWith(apps: {'com.chat'}),
+  ];
   final calls = <String>[];
   void Function()? changed;
 
@@ -82,12 +80,12 @@ class FakeWork implements WorkPlatform {
   set onChanged(void Function()? listener) => changed = listener;
   @override
   Future<Json> state() async => {
-        'supported': true,
-        'access': access,
-        'connected': true,
-        'modes': [for (final m in modes) m.toMap()],
-        'lastMode': modes.first.id,
-      };
+    'supported': true,
+    'access': access,
+    'connected': true,
+    'modes': [for (final m in modes) m.toMap()],
+    'lastMode': modes.first.id,
+  };
   @override
   Future<Object?> invoke(String method, [Json arguments = const {}]) async {
     calls.add('$method ${arguments['by']}');
@@ -95,10 +93,13 @@ class FakeWork implements WorkPlatform {
   }
 }
 
-Json tick(String id, {bool done = true, String? date, DateTime? at}) =>
-    {'date': date ?? today(), 'id': id, 'done': done, 'at': (at ?? DateTime.now()).millisecondsSinceEpoch};
+Json tick(String id, {bool done = true, String? date, DateTime? at}) => {
+  'date': date ?? today(),
+  'id': id,
+  'done': done,
+  'at': (at ?? DateTime.now()).millisecondsSinceEpoch,
+};
 
-/// Ticks have milliseconds, stamps microseconds.
 Future<void> later() => Future<void>.delayed(const Duration(milliseconds: 5));
 
 void main() {
@@ -121,7 +122,14 @@ void main() {
       expect(days.keys, [for (var i = 0; i <= 7; i++) dateKey(addDays(now, i))]);
       expect(days[today()], [
         {'id': call['id'], 'text': 'Call Ravi', 'time': '3:30 PM', 'done': false, 'subtasks': 1, 'subtasksDone': 0},
-        {'id': isA<String>(), 'text': 'Water the plants', 'time': null, 'done': false, 'subtasks': 0, 'subtasksDone': 0},
+        {
+          'id': isA<String>(),
+          'text': 'Water the plants',
+          'time': null,
+          'done': false,
+          'subtasks': 0,
+          'subtasksDone': 0,
+        },
       ]);
       expect('$days', contains('In a week'));
       expect('$days', isNot(contains('Lunch')));
@@ -137,7 +145,7 @@ void main() {
       expect(phone.saved, hasLength(1));
 
       await TaskController(db).add(today(), 'Call Ravi');
-      await Future<void>.delayed(const Duration(milliseconds: 700)); // by itself
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       expect('${phone.shown}', contains('Call Ravi'));
 
       phone.waiting = [tick('whatever')];
@@ -177,7 +185,7 @@ void main() {
         ..waiting = [tick(id)];
       expect(await widgets.applyTicks(), 1);
       await later();
-      await TaskController(db).toggle(today(), id, false); // unticked in the app since
+      await TaskController(db).toggle(today(), id, false);
       expect(await HomeWidgets(db, platform: phone).applyTicks(), 0);
       expect(taskOf(db, id)['completed'], isFalse);
     });
@@ -219,10 +227,12 @@ void main() {
       work = FakeWork();
       phone = FakeWidgets();
       db = await signedInPhone(openRemote: server.open);
-      services = AppServices(db,
-          notifications: QuietNotifications(db),
-          workMode: WorkMode(db, platform: work),
-          widgets: HomeWidgets(db, platform: phone));
+      services = AppServices(
+        db,
+        notifications: QuietNotifications(db),
+        workMode: WorkMode(db, platform: work),
+        widgets: HomeWidgets(db, platform: phone),
+      );
       addTearDown(() {
         services.dispose();
         db.sync.dispose();
@@ -249,7 +259,9 @@ void main() {
       final day = plain(server.collections[db.tasks.name]!.single) as Json, stamp = '2099-01-01T00:00:00';
       day['updated_at'] = stamp;
       (day['tasks'] as List).single.addAll({'text': 'Call Asha', 'updated_at': stamp});
-      await server.upsertAll(db.tasks.name, [(where: {'date': today(), 'user_id': db.uid}, set: day)]);
+      await server.upsertAll(db.tasks.name, [
+        (where: {'date': today(), 'user_id': db.uid}, set: day),
+      ]);
       await services.runInBackground(refresh: true);
       expect(taskOf(db, id), containsPair('text', 'Call Asha'));
       expect(taskOf(db, id)['completed'], isFalse);
@@ -275,22 +287,26 @@ void main() {
       db.sync.configure('mongodb://mine');
       await db.sync.syncNow();
       final now = DateTime.now();
-      await server.update(accountsCollection, {'user_id': db.uid}, {
-        'last_change': 'new',
-        'work_mode': {
-          'on': true,
-          'mode': 'Work',
-          'started_at': now.toIso8601String(),
-          'ends_at': now.add(const Duration(hours: 1)).toIso8601String(),
-          'changed_at': now.toIso8601String(),
+      await server.update(
+        accountsCollection,
+        {'user_id': db.uid},
+        {
+          'last_change': 'new',
+          'work_mode': {
+            'on': true,
+            'mode': 'Work',
+            'started_at': now.toIso8601String(),
+            'ends_at': now.add(const Duration(hours: 1)).toIso8601String(),
+            'changed_at': now.toIso8601String(),
+          },
         },
-      });
+      );
       await services.runInBackground();
       expect(work.calls, contains('start computer'));
     });
 
     test('checks regularly only while that is useful', () async {
-      expect(phone.checks, [false]); // no database
+      expect(phone.checks, [false]);
       db.sync.configure('mongodb://mine');
       expect(phone.checks.last, isTrue);
       db.sync.configure('mongodb://mine', enabled: false);
@@ -301,7 +317,9 @@ void main() {
       await services.workMode.refresh();
       expect(phone.checks.last, isFalse);
       work
-        ..modes = [presets.first.copyWith(apps: {'com.chat'})]
+        ..modes = [
+          presets.first.copyWith(apps: {'com.chat'}),
+        ]
         ..access = false;
       await services.workMode.refresh();
       expect(phone.checks.last, isFalse);
@@ -310,7 +328,7 @@ void main() {
       expect(phone.checks.last, isTrue);
       await db.auth.signOut();
       expect(phone.checks.last, isFalse);
-      expect(phone.checks, [false, true, false, true, false, true, false]); // told only about changes
+      expect(phone.checks, [false, true, false, true, false, true, false]);
     });
   });
 
@@ -327,14 +345,16 @@ void main() {
     }
 
     AppHost create({required bool background}) => AppHost(
-          background: background,
-          openStore: openStore,
-          createServices: (db) => AppServices(db,
-              notifications: QuietNotifications(db),
-              workMode: WorkMode(db, platform: FakeWork()),
-              widgets: HomeWidgets(db, platform: phone)),
-          settle: () async => settled++,
-        );
+      background: background,
+      openStore: openStore,
+      createServices: (db) => AppServices(
+        db,
+        notifications: QuietNotifications(db),
+        workMode: WorkMode(db, platform: FakeWork()),
+        widgets: HomeWidgets(db, platform: phone),
+      ),
+      settle: () async => settled++,
+    );
 
     Future<Object?> call(String method, [Object? argument]) => host.handle(MethodCall(method, argument));
 
@@ -345,7 +365,7 @@ void main() {
       phone = FakeWidgets();
       final store = await LocalStore.openAt(folder.path, name: 'host');
       await store.setSetting('accounts', {
-        'u': {'user_id': 'u', 'name': 'Asha', 'email': 'a@example.com', 'updated_at': nowIso(), 'pwd_hash': 'x'}
+        'u': {'user_id': 'u', 'name': 'Asha', 'email': 'a@example.com', 'updated_at': nowIso(), 'pwd_hash': 'x'},
       });
       await store.setSetting('signed_in_user', 'u');
       await store.close();
@@ -362,8 +382,6 @@ void main() {
       await call('run', false);
       await call('close');
       expect((host.services, opened), (null, 1));
-
-      // All of it was on disk.
       await call('run', false);
       expect(taskOf(host.services!.db, id)['completed'], isTrue);
       expect(opened, 2);
@@ -374,7 +392,7 @@ void main() {
       await Future.wait([run, screen]);
       expect((opened, host.shown, host.services != null), (1, true, true));
       await call('screen', false);
-      expect(host.shown, isTrue); // until the store is closed
+      expect(host.shown, isTrue);
       await call('close');
       expect((host.shown, settled), (false, 1));
     });
@@ -417,10 +435,14 @@ void main() {
       addTearDown(tester.view.reset);
       db = (await tester.runAsync(signedIn ? signedInPhone : newPhone))!;
       phone = FakeWidgets()..action = action;
-      await tester.pumpWidget(TaskPulseApp(db,
+      await tester.pumpWidget(
+        TaskPulseApp(
+          db,
           notifications: QuietNotifications(db),
           workMode: WorkMode(db, platform: FakeWork()),
-          widgets: HomeWidgets(db, platform: phone)));
+          widgets: HomeWidgets(db, platform: phone),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -429,6 +451,9 @@ void main() {
       ('add_expense', find.text('Add expense')),
       ('add_note', find.byType(NoteEditor)),
       ('work_mode', find.byType(WorkModePage)),
+      ('money_expenses', find.byType(MoneyPage)),
+      ('money_plans', find.text('Add bill')),
+      ('money_loans', find.text('Add loan')),
     ]) {
       testWidgets(action, (tester) async {
         await start(tester, null);
@@ -439,7 +464,7 @@ void main() {
         expect(expected.evaluate().length, greaterThan(before));
 
         final open = expected.evaluate().length;
-        phone.action = action; // again, while it is open
+        phone.action = action;
         phone.launched!();
         await tester.pumpAndSettle();
         expect(expected.evaluate(), hasLength(open));
@@ -456,7 +481,7 @@ void main() {
     testWidgets('but not while nobody is signed in', (tester) async {
       await start(tester, 'add_note', signedIn: false);
       expect(find.byType(NoteEditor), findsNothing);
-      expect(phone.action, isNull); // nor right after signing in
+      expect(phone.action, isNull);
       await tester.pumpWidget(const SizedBox());
     });
   });

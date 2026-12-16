@@ -1,4 +1,3 @@
-// Signing in, settings, recently deleted and search, used the way a person does.
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:taskpulse/controllers/finance.dart';
 import 'package:taskpulse/core/crypto.dart';
 import 'package:taskpulse/core/theme.dart';
 import 'package:taskpulse/main.dart';
@@ -55,8 +55,7 @@ class FakePicker extends FilePickerPlatform {
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
-  }) async =>
-      picked == null ? null : _Picked(Uint8List.fromList(picked!));
+  }) async => picked == null ? null : _Picked(Uint8List.fromList(picked!));
 
   @override
   Future<Uri?> saveFile({
@@ -90,7 +89,6 @@ final class _Picked extends PlatformFile {
 const uri = 'mongodb+srv://me:secret@cluster.example.net';
 
 void main() {
-  /// Lets real work (storage, password hashing) finish until [done].
   Future<void> until(WidgetTester tester, bool Function() done) async {
     for (var i = 0; i < 400; i++) {
       if (done()) {
@@ -107,7 +105,7 @@ void main() {
 
   Future<void> tap(WidgetTester tester, Finder what) async {
     if (what.evaluate().isEmpty) {
-      final page = find.byType(Scrollable).first; // further down or up a long page
+      final page = find.byType(Scrollable).first;
       await tester.drag(page, const Offset(0, 9000));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(what, 200, scrollable: page);
@@ -120,7 +118,9 @@ void main() {
   }
 
   Finder field(String label) => find.descendant(
-      of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first, matching: find.byType(TextField));
+    of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first,
+    matching: find.byType(TextField),
+  );
 
   Future<void> type(WidgetTester tester, String label, String text) async {
     await tester.ensureVisible(field(label));
@@ -141,29 +141,33 @@ void main() {
 
   late FakeNotifications notifications;
 
-  /// The whole app on [db].
   Future<void> start(WidgetTester tester, AppDatabase db) async {
-    if (tester.view.physicalSize.width > 2000) size(tester, const Size(412, 2600)); // all of a long page
+    if (tester.view.physicalSize.width > 2000) size(tester, const Size(412, 2600));
     await tester.pumpWidget(TaskPulseApp(db, notifications: notifications = FakeNotifications(db)));
     await tester.pumpAndSettle();
   }
 
-  /// Just [page], with everything it needs around it.
-  Future<void> show(WidgetTester tester, AppDatabase db, Widget page, {Brightness brightness = Brightness.light}) async {
-    if (tester.view.physicalSize.width > 2000) size(tester, const Size(412, 2600)); // all of a long page
-    await tester.pumpWidget(MultiProvider(
-      key: UniqueKey(),
-      providers: [
-        ChangeNotifierProvider.value(value: db),
-        ChangeNotifierProvider.value(value: db.sync),
-        Provider<NotificationService>.value(value: notifications = FakeNotifications(db)),
-      ],
-      child: MaterialApp(theme: buildTheme(brightness), home: page),
-    ));
+  Future<void> show(
+    WidgetTester tester,
+    AppDatabase db,
+    Widget page, {
+    Brightness brightness = Brightness.light,
+  }) async {
+    if (tester.view.physicalSize.width > 2000) size(tester, const Size(412, 2600));
+    await tester.pumpWidget(
+      MultiProvider(
+        key: UniqueKey(),
+        providers: [
+          ChangeNotifierProvider.value(value: db),
+          ChangeNotifierProvider.value(value: db.sync),
+          Provider<NotificationService>.value(value: notifications = FakeNotifications(db)),
+        ],
+        child: MaterialApp(theme: buildTheme(brightness), home: page),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
-  /// Stops the timers, which the test framework insists on.
   Future<void> stop(WidgetTester tester, AppDatabase db) async {
     await tester.pumpWidget(const SizedBox());
     db.sync.dispose();
@@ -172,11 +176,8 @@ void main() {
 
   Future<AppDatabase> phone(WidgetTester tester, {MemoryRemote? server, bool signedIn = true}) async =>
       (await tester.runAsync(() async {
-        final db = signedIn
-            ? await signedInPhone(openRemote: server?.open)
-            : await newPhone(openRemote: server?.open);
+        final db = signedIn ? await signedInPhone(openRemote: server?.open) : await newPhone(openRemote: server?.open);
         if (signedIn) {
-          // A quick hash instead of 600,000 rounds.
           final accounts = Json.from(db.setting('accounts') as Map);
           (accounts['user-1'] as Map)['pwd_hash'] = await hashPassword('password123', iterations: 1000);
           await db.store.setSetting('accounts', accounts);
@@ -213,8 +214,6 @@ void main() {
       await tap(tester, find.widgetWithText(TextButton, 'Sign out'));
       await see(tester, find.byType(SignInPage));
       expect(find.byType(SettingsPage), findsNothing);
-
-      // Somebody has an account now, so this starts with signing in.
       await type(tester, 'Email', 'asha@example.com');
       await type(tester, 'Password', 'wrong password');
       await tap(tester, button('Sign in'));
@@ -234,9 +233,11 @@ void main() {
           'email': 'asha@example.com',
           'updated_at': '2026-12-01',
           'pwd_hash': await tester.runAsync(() => hashPassword('password123', iterations: 1000)),
-        }
+        },
       ];
-      server.collections['notes'] = [{'id': 'n', 'user_id': 'pc', 'title': 'From the PC', 'updated_at': '2026-12-01'}];
+      server.collections['notes'] = [
+        {'id': 'n', 'user_id': 'pc', 'title': 'From the PC', 'updated_at': '2026-12-01'},
+      ];
       final db = await phone(tester, server: server, signedIn: false);
       await start(tester, db);
       await tap(tester, find.text('I already use TaskPulse on my computer'));
@@ -246,8 +247,10 @@ void main() {
       await tap(tester, button('Sign in'));
       expect(find.textContaining('starts with mongodb://'), findsOneWidget);
 
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
-          (call) async => call.method == 'Clipboard.getData' ? {'text': ' $uri\n'} : null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => call.method == 'Clipboard.getData' ? {'text': ' $uri\n'} : null,
+      );
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await tap(tester, find.byTooltip('Paste'));
       final string = field('Database connection string');
@@ -432,11 +435,20 @@ void main() {
     await import(utf8.encode(picker.saved!));
     await see(tester, find.text('Everything in that file is already here.'));
     await tap(tester, find.text('Close'));
-    await import(utf8.encode(jsonEncode({
-      'app': 'TaskPulse',
-      'notes': [{'id': 'a'}, {'id': 'b'}],
-      'habits': [{'id': 'h', 'name': 'Read'}],
-    })));
+    await import(
+      utf8.encode(
+        jsonEncode({
+          'app': 'TaskPulse',
+          'notes': [
+            {'id': 'a'},
+            {'id': 'b'},
+          ],
+          'habits': [
+            {'id': 'h', 'name': 'Read'},
+          ],
+        }),
+      ),
+    );
     await see(tester, find.text('Added:\n2 notes\n1 habit'));
     await stop(tester, db);
   });
@@ -445,7 +457,10 @@ void main() {
     final db = await phone(tester), folder = (await tester.runAsync(() => Directory.systemTemp.createTemp()))!;
     var shared = '';
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => folder.path);
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => folder.path,
+    );
     messenger.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'), (call) async {
       shared = File(((call.arguments as Map)['paths'] as List).single as String).readAsStringSync();
       return 'com.example.mail';
@@ -483,6 +498,34 @@ void main() {
     await tap(tester, find.byTooltip('Delete all'));
     await tap(tester, find.widgetWithText(TextButton, 'Delete all'));
     await see(tester, find.text('Nothing here'));
+    await stop(tester, db);
+  });
+
+  testWidgets('restoring the expense of a paid bill takes the money off and pays the bill again', (tester) async {
+    final db = await phone(tester), fin = FinanceController(db), month = fin.currentMonth;
+    final bill = (await tester.runAsync(() async {
+      await fin.saveWallet('SBI', 10000);
+      final bill = await fin.saveBill(month, 'Rent', 4000, 'SBI');
+      await fin.setBillStatus(bill['id'], month, paid);
+      await fin.deleteSpend(fin.spends().single['id']);
+      return bill;
+    }))!;
+    String status() => FinanceController.statusIn(fin.billStatusesIn(month), bill['id']);
+    expect((fin.balanceOf('SBI'), status()), (10000, pending));
+
+    await start(tester, db);
+    await tap(tester, find.text('More').last);
+    await tap(tester, find.text('Settings'));
+    await tap(tester, find.text('Recently deleted'));
+    await see(tester, find.text('Expense · just now'));
+    await tap(
+      tester,
+      find.descendant(of: find.widgetWithText(ListTile, 'BILL: Rent'), matching: find.byTooltip('Restore')),
+    );
+    await see(tester, find.text('Expense restored'));
+    expect((fin.balanceOf('SBI'), status()), (6000, paid));
+    expect(fin.spends().single['where'], 'BILL: Rent');
+    expect(db.trash.all(), isEmpty);
     await stop(tester, db);
   });
 
@@ -534,12 +577,14 @@ void main() {
       final server = MemoryRemote(), db = await phone(tester, server: server);
       await tester.runAsync(() async {
         for (var i = 0; i < 10; i++) {
-          await db.notes.save({'id': '$i', 'title': 'A rather long title for note number $i that has to wrap somewhere'});
+          await db.notes.save({
+            'id': '$i',
+            'title': 'A rather long title for note number $i that has to wrap somewhere',
+          });
         }
         await db.notes.delete('1');
       });
 
-      /// Opens what [row] leads to, scrolls it through, and goes back.
       Future<void> visit(String row) async {
         await tap(tester, find.text(row));
         await tester.drag(find.byType(Scrollable).last, const Offset(0, -2000), warnIfMissed: false);
@@ -550,8 +595,16 @@ void main() {
 
       await show(tester, db, const Scaffold(body: SingleChildScrollView(child: SafetyBanner())));
       await show(tester, db, const SettingsPage());
-      final rows = ['Asha', 'Delete account', 'Connect a database', 'Theme', 'Currency', 'Export data', //
-        'Recently deleted', 'How your data is kept'];
+      final rows = [
+        'Asha',
+        'Delete account',
+        'Connect a database',
+        'Theme',
+        'Currency',
+        'Export data',
+        'Recently deleted',
+        'How your data is kept',
+      ];
       for (final row in rows) {
         await visit(row);
       }
@@ -573,7 +626,7 @@ void main() {
       for (final choice in ['I already use TaskPulse on my computer', 'I\'m new here']) {
         await show(tester, fresh, const SignInPage());
         await tap(tester, find.text(choice));
-        tester.view.viewInsets = const FakeViewPadding(bottom: 280); // the keyboard
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
         await tester.pump();
         await tap(tester, find.byType(FilledButton));
         tester.view.viewInsets = FakeViewPadding.zero;
@@ -587,8 +640,7 @@ void main() {
     final db = await phone(tester);
     await tester.runAsync(() => db.notes.save({'id': 'n', 'title': 'Bank visit', 'content': ''}));
     await start(tester, db);
-    Navigator.of(tester.element(find.byType(Shell)))
-        .push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
+    Navigator.of(tester.element(find.byType(Shell))).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'bank');
     await tester.pump(const Duration(milliseconds: 300));

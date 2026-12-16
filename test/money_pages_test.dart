@@ -13,7 +13,6 @@ import 'support.dart';
 const tabs = ['Overview', 'Expenses', 'Accounts', 'Bills & savings', 'Loans & lending', 'Budget'];
 final month = monthKey(DateTime.now());
 
-/// A month with something in every list, long names included.
 Future<void> fill(AppDatabase db) async {
   final fin = FinanceController(db);
   await fin.setBudget(salary: 60000, salaryDate: 1);
@@ -48,8 +47,12 @@ Future<void> fill(AppDatabase db) async {
   await fin.saveGiven(month, 'Ravi', 5000, 1500, 'Trip', 'SBI', status: 'Partial');
 }
 
-Future<AppDatabase> open(WidgetTester tester,
-    {Future<void> Function(AppDatabase db)? before, Size size = const Size(412, 915), double textScale = 1}) async {
+Future<AppDatabase> open(
+  WidgetTester tester, {
+  Future<void> Function(AppDatabase db)? before,
+  Size size = const Size(412, 915),
+  double textScale = 1,
+}) async {
   final db = (await tester.runAsync(() async {
     final db = await signedInPhone();
     await before?.call(db);
@@ -61,10 +64,15 @@ Future<AppDatabase> open(WidgetTester tester,
   addTearDown(tester.view.reset);
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-  await tester.pumpWidget(MultiProvider(
-    providers: [ChangeNotifierProvider.value(value: db), ChangeNotifierProvider.value(value: db.sync)],
-    child: MaterialApp(theme: buildTheme(Brightness.light), home: const MoneyPage()),
-  ));
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: db),
+        ChangeNotifierProvider.value(value: db.sync),
+      ],
+      child: MaterialApp(theme: buildTheme(Brightness.light), home: const MoneyPage()),
+    ),
+  );
   await tester.pumpAndSettle();
   return db;
 }
@@ -85,7 +93,9 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 }
 
 Finder field(String label) => find.descendant(
-    of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first, matching: find.byType(TextField));
+  of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first,
+  matching: find.byType(TextField),
+);
 
 Future<void> chooseStatus(WidgetTester tester, String name, String status) async {
   final row = find.ancestor(of: find.text(name), matching: find.byType(MoneyRow));
@@ -97,8 +107,17 @@ Future<void> chooseStatus(WidgetTester tester, String name, String status) async
 void main() {
   test('amounts are read as people write them', () {
     for (final (text, amount) in [
-      ('1,234.50', 1234.5), ('1234.5', 1234.5), ('1,00,000', 100000.0), ('₹ 50', 50.0), ('12,5', 12.5), //
-      ('1.234,50', 1234.5), ('1,234', 1234.0), ('0.999', 1.0), ('.5', .5), ('-20', -20.0), ('7.', 7.0),
+      ('1,234.50', 1234.5),
+      ('1234.5', 1234.5),
+      ('1,00,000', 100000.0),
+      ('₹ 50', 50.0),
+      ('12,5', 12.5),
+      ('1.234,50', 1234.5),
+      ('1,234', 1234.0),
+      ('0.999', 1.0),
+      ('.5', .5),
+      ('-20', -20.0),
+      ('7.', 7.0),
     ]) {
       expect(parseAmount(text), amount, reason: text);
     }
@@ -111,14 +130,17 @@ void main() {
     late AppDatabase db;
     late FinanceController fin;
     Future<void> start(WidgetTester tester, {List<(String, double)> spends = const []}) async {
-      db = await open(tester, before: (db) async {
-        final fin = FinanceController(db);
-        await fin.saveWallet('SBI', 10000);
-        await fin.saveWallet('Wallet', 500);
-        for (final (where, amount) in spends) {
-          await fin.addSpend(today(), where, amount, 'SBI', category: 'Food');
-        }
-      });
+      db = await open(
+        tester,
+        before: (db) async {
+          final fin = FinanceController(db);
+          await fin.saveWallet('SBI', 10000);
+          await fin.saveWallet('Wallet', 500);
+          for (final (where, amount) in spends) {
+            await fin.addSpend(today(), where, amount, 'SBI', category: 'Food');
+          }
+        },
+      );
       fin = FinanceController(db);
     }
 
@@ -147,6 +169,29 @@ void main() {
       await tap(tester, find.widgetWithText(ChoiceChip, 'Travel'));
       await tap(tester, find.widgetWithText(FilledButton, 'Add expense'));
       expect(fin.spends().single['where'], 'Travel');
+    });
+
+    testWidgets('General needs a description, also when editing', (tester) async {
+      await start(tester, spends: [('Lunch', 300)]);
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.enterText(field('Amount'), '40');
+      await tester.enterText(field('Description'), '  ');
+      await tap(tester, find.widgetWithText(FilledButton, 'Add expense'));
+      expect(find.text('Say what it was for'), findsOneWidget);
+      expect(fin.spends(), hasLength(1));
+      await tester.enterText(field('Description'), 'Key copy');
+      await tap(tester, find.widgetWithText(FilledButton, 'Add expense'));
+      expect(fin.spends().map((s) => s['where']), contains('Key copy'));
+
+      await openTab(tester, 'Expenses');
+      await tester.tap(find.text('Lunch'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field('Description'), '');
+      await tap(tester, find.widgetWithText(ChoiceChip, 'General').last);
+      await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+      expect(find.text('Say what it was for'), findsOneWidget);
+      expect(fin.spends().map((s) => s['where']), contains('Lunch'));
     });
 
     testWidgets('editing moves the difference, also to another account', (tester) async {
@@ -241,11 +286,14 @@ void main() {
   });
 
   testWidgets('a paid EMI counts the loan down to paid off', (tester) async {
-    final db = await open(tester, before: (db) async {
-      final fin = FinanceController(db);
-      await fin.saveWallet('SBI', 10000);
-      await fin.saveLoan('Bike', 3000, 1, 3000, 'SBI');
-    });
+    final db = await open(
+      tester,
+      before: (db) async {
+        final fin = FinanceController(db);
+        await fin.saveWallet('SBI', 10000);
+        await fin.saveLoan('Bike', 3000, 1, 3000, 'SBI');
+      },
+    );
     await openTab(tester, 'Loans & lending');
     expect(find.text('₹3,000 left · 1 month to go · SBI'), findsOneWidget);
     await chooseStatus(tester, 'Bike', 'Paid');

@@ -7,8 +7,6 @@ import '../../widgets/widgets.dart';
 import 'data_actions.dart';
 import 'database_sheet.dart';
 
-/// "Your data is only on this phone." Takes no space when there is nothing to
-/// say, so it can stay at the top of a page.
 class SafetyBanner extends StatefulWidget {
   const SafetyBanner({super.key});
 
@@ -17,7 +15,6 @@ class SafetyBanner extends StatefulWidget {
 }
 
 class _SafetyBannerState extends State<SafetyBanner> {
-  // Counting reads many records, so once there are enough it isn't repeated.
   bool _enough = false;
 
   @override
@@ -29,24 +26,36 @@ class _SafetyBannerState extends State<SafetyBanner> {
       child: Card(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Your data is only on this phone. If it is lost or breaks, everything in TaskPulse is gone. '
-                'Connect a free database of your own, or export a copy.'),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              OutlinedButton(onPressed: () => connectDatabase(context), child: const Text('Connect a database')),
-              OutlinedButton(onPressed: () => exportData(context), child: const Text('Export data')),
-              TextButton(
-                onPressed: () {
-                  safety.dismiss();
-                  notify(context, 'You can still do both in Settings');
-                },
-                style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 4)),
-                child: const Text('Don\'t remind me'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your data is only on this phone. If it is lost or breaks, everything in TaskPulse is gone. '
+                'Connect a free database of your own, or export a copy.',
               ),
-            ]),
-          ]),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton(onPressed: () => connectDatabase(context), child: const Text('Connect a database')),
+                  OutlinedButton(onPressed: () => exportData(context), child: const Text('Export data')),
+                  TextButton(
+                    onPressed: () {
+                      safety.dismiss();
+                      notify(context, 'You can still do both in Settings');
+                    },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                    child: const Text('Don\'t remind me'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

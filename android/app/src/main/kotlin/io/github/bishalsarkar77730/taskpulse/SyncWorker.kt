@@ -21,19 +21,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-/**
- * Has the app take over ticks and sync while it isn't on screen, with the one
- * engine of [EngineHost]. WorkManager keeps the request across restarts.
- */
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     companion object {
         private const val REASON = "reason"
-        private const val TOGETHER = 2000L // ticks made within this time go together
+        private const val TOGETHER = 2000L
         private const val LIMIT = 60_000L
 
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        /** One more run follows the one that may be under way and have missed this tick. */
         fun afterTick(context: Context) = now(context, Reason.TICK, ExistingWorkPolicy.APPEND_OR_REPLACE)
 
         fun refresh(context: Context) {
@@ -42,21 +37,18 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
             now(context, Reason.REFRESH, ExistingWorkPolicy.REPLACE)
         }
 
-        /** Expedited where Android needs no notification for it. Older versions start it at once anyway. */
         private fun now(context: Context, reason: Reason, policy: ExistingWorkPolicy) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>().setInputData(workDataOf(REASON to reason.name))
             if (Build.VERSION.SDK_INT >= 31) request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             WorkManager.getInstance(context).enqueueUniqueWork("sync_${reason.name}", policy, request.build())
         }
 
-        /** As soon as there is a network. */
         private fun later(context: Context) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online)
                 .setInputData(workDataOf(REASON to Reason.LATER.name)).build()
             WorkManager.getInstance(context).enqueueUniqueWork("sync_LATER", ExistingWorkPolicy.REPLACE, request)
         }
 
-        /** So that Work mode started on the computer reaches a closed app. Every 15 minutes at best. */
         fun checkRegularly(context: Context, on: Boolean) {
             val manager = WorkManager.getInstance(context)
             if (!on) {
@@ -74,13 +66,14 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         val reason = Reason.valueOf(inputData.getString(REASON) ?: Reason.CHECK.name)
         if (reason == Reason.TICK) {
             delay((WidgetStore.lastTick + TOGETHER - System.currentTimeMillis()).coerceIn(0, TOGETHER))
-            if (WidgetStore.ticks(context).isEmpty()) return@withContext Result.success() // taken over by now
+            SpendStore.init(context)
+            if (WidgetStore.ticks(context).isEmpty() && SpendStore.ops.isEmpty()) return@withContext Result.success()
         }
         val user = Any()
         val answer = try {
             EngineHost.join(context, user, background = true)
             withTimeoutOrNull(LIMIT) { run(reason) }
-        } finally { // also when Android stops the work
+        } finally {
             EngineHost.leave(user)
             if (reason == Reason.REFRESH) WidgetStore.refreshing = false
             TodayWidget.refresh(context)

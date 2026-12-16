@@ -1,27 +1,9 @@
-/// Notes are stored as the rich-text HTML Qt writes (`QTextEdit.toHtml()`), or
-/// as simple HTML. This turns it into the phone editor's document and back.
-///
-/// Everything Qt can put in a line of text survives an edit on the phone:
-/// what the editor has no button for (fonts, colours, spacing, list types)
-/// travels along in hidden attributes. Notes with tables, images and the like
-/// are not converted; see [NoteDocument.readOnlyReason].
-library;
-
 import 'package:flutter_quill/quill_delta.dart';
-// The parser flutter_quill and the HTML widget use too.
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
-/// Character CSS without an editor equivalent, e.g. `color:#b85432;`. The
-/// editor only accepts attribute names it knows on text, so this borrows one
-/// that nothing in the app uses.
 const extraStyleKey = 'small';
-
-/// Paragraph CSS other than the defaults below.
 const _blockKey = 'qt-block';
-
-/// `<number of the list>|type=a|start=3`. The number keeps two lists that
-/// follow each other apart.
 const _listKey = 'qt-list';
 
 const _blockDefaults = {
@@ -32,16 +14,21 @@ const _blockDefaults = {
   '-qt-block-indent': '0',
   'text-indent': '0px',
 };
-
-/// Qt's sizes for h1 to h5 (h6 is plain text).
 const _headingSizes = ['xx-large', 'x-large', 'large', 'medium', 'small', ''];
 
 const _characterCss = {
-  'font-family', 'font-size', 'color', 'background-color', 'letter-spacing', 'word-spacing', //
-  'font-variant', 'text-transform',
+  'font-family',
+  'font-size',
+  'color',
+  'background-color',
+  'letter-spacing',
+  'word-spacing',
+  'font-variant',
+  'text-transform',
 };
 
-const _newDocument = '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd">\n'
+const _newDocument =
+    '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd">\n'
     '<html><head><meta name="qrichtext" content="1" /><meta charset="utf-8" /><style type="text/css">\n'
     'p, li { white-space: pre-wrap; }\n'
     'hr { height: 1px; border-width: 0; }\n'
@@ -53,11 +40,7 @@ class NoteDocument {
   NoteDocument._(this.delta, this._head, this.readOnlyReason);
 
   final Delta delta;
-
-  /// The original up to and including `<body ...>`: it holds the note's font.
   final String _head;
-
-  /// Why the note can't be edited on the phone, e.g. "a table", or null.
   final String? readOnlyReason;
 
   factory NoteDocument.parse(String? content) {
@@ -67,33 +50,27 @@ class NoteDocument {
     final head = reader.fromQt && body != null ? source.substring(0, body.end) : _newDocument;
     var missing = reader.missing.toList();
     if (missing.length > 1) missing.remove(_unknown);
-    // A last check that nothing would get lost, whatever the note contains.
     if (missing.isEmpty && _letters(_write(reader.delta, head)) != _letters(source)) {
       missing = [_unknown];
     }
     return NoteDocument._(reader.delta, head, missing.isEmpty ? null : _join(missing));
   }
 
-  /// The HTML for an edited version of this note.
   String toHtml(Delta edited) => _write(edited, _head);
 
   static String _letters(String content) => plainText(content).replaceAll(RegExp(r'\s'), '');
 
-  static String _join(List<String> parts) => parts.length == 1
-      ? parts.single
-      : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}';
+  static String _join(List<String> parts) =>
+      parts.length == 1 ? parts.single : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}';
 }
 
 const _unknown = 'formatting the phone can\'t edit';
-
-// ── plain text ───────────────────────────────────────────────────────────
 
 final _head = RegExp(r'<(head|style|script)\b.*?</\1\s*>', caseSensitive: false, dotAll: true);
 final _blockEnd = RegExp(r'<\s*(br|/p|/div|ul|ol|/li|/h[1-6]|/tr|hr)\b[^>]*>', caseSensitive: false);
 final _tag = RegExp(r'<[^>]+>');
 final _spaces = RegExp(r'[ \t\r\f\v]+');
 
-/// The words of a note, for searching and previews. The same as the desktop's.
 String plainText(Object? content) {
   var text = '${content ?? ''}';
   if (text.isEmpty) return '';
@@ -101,31 +78,47 @@ String plainText(Object? content) {
   if (text.contains('&')) text = html.parseFragment(text).text ?? '';
   return [
     for (final line in text.replaceAll(' ', '\n').replaceAll(' ', ' ').split('\n'))
-      if (line.replaceAll(_spaces, ' ').trim() case final l when l.isNotEmpty) l
+      if (line.replaceAll(_spaces, ' ').trim() case final l when l.isNotEmpty) l,
   ].join('\n');
 }
 
-// ── reading ──────────────────────────────────────────────────────────────
+final _unfinishedHead = RegExp(r'<(head|style|script)\b', caseSensitive: false);
+
+String previewText(Object? content) {
+  const length = 160;
+  final source = '${content ?? ''}';
+  var start = source;
+  for (var size = 2000; size < source.length; size *= 4) {
+    final end = source.indexOf('</p>', size);
+    if (end < 0) break;
+    final part = source.substring(0, end + 4);
+    if (!part.replaceAll(_head, '').contains(_unfinishedHead) && plainText(part).length > length * 2) {
+      start = part;
+      break;
+    }
+  }
+  final text = plainText(start).replaceAll('\n', ' ');
+  return text.length <= length ? text : '${String.fromCharCodes(text.runes.take(length)).trimRight()}…';
+}
 
 Map<String, String> parseCss(String? text) => {
-      for (final part in (text ?? '').split(';'))
-        if (part.indexOf(':') case final at when at > 0)
-          part.substring(0, at).trim().toLowerCase(): part.substring(at + 1).trim()
-    };
+  for (final part in (text ?? '').split(';'))
+    if (part.indexOf(':') case final at when at > 0)
+      part.substring(0, at).trim().toLowerCase(): part.substring(at + 1).trim(),
+};
 
 String _css(Map<String, String> css) => [for (final e in css.entries) '${e.key}:${e.value};'].join(' ');
 
-/// How a piece of text looks; children start with a copy of their parent's.
 class _Format {
   _Format();
   _Format.from(_Format f)
-      : weight = f.weight,
-        italic = f.italic,
-        underline = f.underline,
-        strike = f.strike,
-        script = f.script,
-        link = f.link,
-        css = {...f.css};
+    : weight = f.weight,
+      italic = f.italic,
+      underline = f.underline,
+      strike = f.strike,
+      script = f.script,
+      link = f.link,
+      css = {...f.css};
 
   int? weight;
   bool italic = false, underline = false, strike = false;
@@ -136,7 +129,11 @@ class _Format {
     for (final MapEntry(:key, :value) in style.entries) {
       switch (key) {
         case 'font-weight':
-          weight = switch (value) { 'bold' => 700, 'normal' => 400, _ => int.tryParse(value) ?? weight };
+          weight = switch (value) {
+            'bold' => 700,
+            'normal' => 400,
+            _ => int.tryParse(value) ?? weight,
+          };
         case 'font-style':
           italic = value != 'normal';
         case 'text-decoration':
@@ -144,7 +141,11 @@ class _Format {
           strike = value.contains('line-through');
           value.contains('overline') ? css[key] = 'overline' : css.remove(key);
         case 'vertical-align':
-          script = switch (value) { 'sub' => 'sub', 'super' => 'super', _ => null };
+          script = switch (value) {
+            'sub' => 'sub',
+            'super' => 'super',
+            _ => null,
+          };
         case _ when _characterCss.contains(key):
           css[key] = value;
       }
@@ -155,14 +156,13 @@ class _Format {
     final extra = {...css};
     final bold = (weight ?? 400) >= 600;
     if (heading > 0 && heading < 6) {
-      // Headings are bold and large by themselves.
       if (weight != null && !bold) extra['font-weight'] = '$weight';
       if (extra['font-size'] == _headingSizes[heading - 1]) extra.remove('font-size');
     } else if (weight != null && weight != 400 && weight != 700) {
       extra['font-weight'] = '$weight';
     }
     if (heading == 0 && extra['font-size'] == 'medium') extra.remove('font-size');
-    if (link != null) extra.remove('color'); // links have their own colour and line
+    if (link != null) extra.remove('color');
     final result = {
       if (bold && (heading == 0 || heading == 6)) 'bold': true,
       if (italic) 'italic': true,
@@ -180,8 +180,8 @@ class _Line {
   _Line(this.attributes, {this.heading = 0, this.keep = false, this.ignoreBreak = false});
   final Map<String, dynamic> attributes;
   final int heading;
-  final bool keep; // even if it stays empty
-  bool ignoreBreak; // Qt puts a <br> in empty paragraphs
+  final bool keep;
+  bool ignoreBreak;
   final runs = <(String, _Format)>[];
 }
 
@@ -194,11 +194,11 @@ class _List {
 
 class _Reader {
   _Reader(String source)
-      : fromQt = source.contains('qrichtext'),
-        // List items whose bullet has a style get two style attributes from Qt.
-        _source = source.replaceAllMapped(
-            RegExp(r'''(<li\b[^>]*?)style="([^"]*)" style="([^"]*)"''', caseSensitive: false),
-            (m) => '${m[1]}style="${m[2]} ${m[3]}"');
+    : fromQt = source.contains('qrichtext'),
+      _source = source.replaceAllMapped(
+        RegExp(r'''(<li\b[^>]*?)style="([^"]*)" style="([^"]*)"''', caseSensitive: false),
+        (m) => '${m[1]}style="${m[2]} ${m[3]}"',
+      );
 
   final bool fromQt;
   final String _source;
@@ -261,7 +261,6 @@ class _Reader {
         final empty = style['-qt-paragraph-type'] == 'empty';
         final item = _line;
         if (item != null && item.attributes.containsKey(_listKey) && item.runs.isEmpty) {
-          // <li><p>: the paragraph is the list item.
           _line = _Line({...item.attributes, if (heading > 0) 'header': heading}, heading: heading, keep: true);
         } else {
           _endLine();
@@ -285,12 +284,22 @@ class _Reader {
         _endLine();
         final list = lists.last, empty = style['-qt-paragraph-type'] == 'empty';
         final checked = e.classes.contains('checked'), unchecked = e.classes.contains('unchecked');
-        _line = _Line({
-          ..._paragraph(style, const [], e),
-          'list': list.ordered ? 'ordered' : checked ? 'checked' : unchecked ? 'unchecked' : 'bullet',
-          if (list.level > 1) 'indent': list.level - 1,
-          _listKey: list.info,
-        }, keep: true, ignoreBreak: empty);
+        _line = _Line(
+          {
+            ..._paragraph(style, const [], e),
+            'list': list.ordered
+                ? 'ordered'
+                : checked
+                ? 'checked'
+                : unchecked
+                ? 'unchecked'
+                : 'bullet',
+            if (list.level > 1) 'indent': list.level - 1,
+            _listKey: list.info,
+          },
+          keep: true,
+          ignoreBreak: empty,
+        );
         _children(e, format..apply(style), lists);
         _endLine();
         return;
@@ -330,14 +339,19 @@ class _Reader {
     final css = {
       for (final MapEntry(:key, :value) in style.entries)
         if (!key.startsWith('font') &&
-            !const {'-qt-paragraph-type', 'color', 'text-decoration', 'vertical-align', '-qt-user-state'}.contains(key) &&
+            !const {
+              '-qt-paragraph-type',
+              'color',
+              'text-decoration',
+              'vertical-align',
+              '-qt-user-state',
+            }.contains(key) &&
             _blockDefaults[key] != value)
-          key: value
+          key: value,
     };
     final item = e?.localName == 'li', rtl = e?.attributes['dir'] == 'rtl';
-    // Text inside a list item's second paragraph stays under the item.
     var indent = int.tryParse(css['-qt-block-indent'] ?? '') ?? lists.length;
-    if (item) indent = 0; // the list decides
+    if (item) indent = 0;
     if (!item) css.remove('-qt-block-indent');
     return {
       if (heading > 0) 'header': heading,
@@ -365,16 +379,12 @@ class _Reader {
   }
 }
 
-/// In right-to-left paragraphs the editor's "left" is the start of the line,
-/// so the right; Qt's is always the left.
 String? _align(Object? align, bool rtl) => switch (align) {
-      'left' => rtl ? 'right' : 'left',
-      'right' => rtl ? 'left' : 'right',
-      'center' || 'justify' => '$align',
-      _ => null,
-    };
-
-// ── writing ──────────────────────────────────────────────────────────────
+  'left' => rtl ? 'right' : 'left',
+  'right' => rtl ? 'left' : 'right',
+  'center' || 'justify' => '$align',
+  _ => null,
+};
 
 String _escape(String text) => text
     .replaceAll('&', '&amp;')
@@ -442,13 +452,16 @@ String _write(Delta delta, String head) {
       lists.add(_Open(level, name, number));
       final details = [
         for (final part in info.skip(1))
-          if (part.split('=') case [final key, final value]
-              // The kind of list may have been changed since.
-              when const {'disc', 'circle', 'square'}.contains(value) ? name == 'ul' : name == 'ol')
-            ' $key="${_escape(value)}"'
+          if (part.split('=') case [
+            final key,
+            final value,
+          ] when const {'disc', 'circle', 'square'}.contains(value) ? name == 'ul' : name == 'ol')
+            ' $key="${_escape(value)}"',
       ].join();
-      out.write('\n<$name$details style="margin-top: 0px; margin-bottom: 0px; margin-left: 0px; '
-          'margin-right: 0px; -qt-list-indent: $level;">');
+      out.write(
+        '\n<$name$details style="margin-top: 0px; margin-bottom: 0px; margin-left: 0px; '
+        'margin-right: 0px; -qt-list-indent: $level;">',
+      );
     }
     final mark = kind == 'checked' || kind == 'unchecked' ? ' class="$kind"' : '';
     out.write(heading > 0 ? '\n<li$mark$tag><h$heading$tag>$text</h$heading>' : '\n<li$mark$tag>$text');
@@ -476,7 +489,6 @@ String _write(Delta delta, String head) {
 String _run(String text, Map<String, dynamic> attributes) {
   final css = parseCss(attributes[extraStyleKey] as String?);
   final bold = attributes['bold'] == true, weight = int.tryParse(css['font-weight'] ?? '');
-  // Bold may have been switched on or off since the weight was read.
   if (weight != null && (weight >= 600) != bold) css.remove('font-weight');
   if (bold) css.putIfAbsent('font-weight', () => '700');
   if (attributes['italic'] == true) css['font-style'] = 'italic';

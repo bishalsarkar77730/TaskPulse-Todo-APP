@@ -1,52 +1,34 @@
-/// Which notifications should ring next. Pure: no plugin, no clock, no storage.
-///
-/// A phone can't run the PC's every-minute timer in the background, so each
-/// notification is handed to the system ahead of time. The phone only reads
-/// the timer's fields (`last_triggered`, `last_fired_date`, `done_date`).
-library;
-
 import 'dart:convert';
 
 import 'package:timezone/timezone.dart';
 
+import '../controllers/habits.dart';
 import '../controllers/reminders.dart';
 import '../core/format.dart';
 import '../models/merge.dart';
 
-/// iPhones keep at most 64 waiting notifications per app.
 const maxPlanned = 60;
-
-/// Places that reminders repeating every few minutes can't take from tasks and
-/// daily reminders.
 const reservedForTimes = 20;
 
 const _horizonDays = 60;
 
-enum PlannedKind { task, daily, interval }
+enum PlannedKind { task, daily, interval, habit }
 
 class Planned {
-  Planned(this.kind, String source, this.at, this.title, this.body)
-      : id = _hash('${kind.name}/$source') & 0x7fffffff;
+  Planned(this.kind, String source, this.at, this.title, this.body) : id = _hash('${kind.name}/$source') & 0x7fffffff;
 
   final PlannedKind kind;
-
-  /// Derived from what rings and when, so it is the same each time.
   final int id;
   final TZDateTime at;
   final String title, body;
-
-  /// Differs whenever the system's copy would have to be replaced.
   late final String signature = '${at.toIso8601String()} ${_hash('$title\n$body')}';
 
   @override
   String toString() => '$at $title: $body';
 }
 
-/// FNV-1a: unlike `hashCode`, the same in every run.
 int _hash(String text) => utf8.encode(text).fold(0x811c9dc5, (h, byte) => ((h ^ byte) * 0x01000193) & 0xffffffff);
 
-/// Quiet hours hold back only what repeats every few minutes: a task or a
-/// daily reminder has a time somebody chose, so it always rings.
 class PlanSettings {
   const PlanSettings({this.enabled = true, this.quiet = true, this.quietStart = (22, 0), this.quietEnd = (7, 0)});
   final bool enabled, quiet;
@@ -60,9 +42,13 @@ class PlanSettings {
   bool isQuiet(DateTime at) => (at.hour * 60 + at.minute - _start) % (24 * 60) < quietMinutes;
 }
 
-/// The next notifications after [now], soonest first. [days] are the records
-/// of `db.tasks.all()`.
-List<Planned> plan(TZDateTime now, List<Json> days, List<Json> reminders, PlanSettings settings) {
+List<Planned> plan(
+  TZDateTime now,
+  List<Json> days,
+  List<Json> reminders,
+  PlanSettings settings, {
+  List<Json> habits = const [],
+}) {
   if (!settings.enabled) return [];
   int byTime(Planned a, Planned b) => a.at.compareTo(b.at);
   final on = reminders.where(isEnabled);
@@ -70,6 +56,7 @@ List<Planned> plan(TZDateTime now, List<Json> days, List<Json> reminders, PlanSe
     ..._tasks(now, days),
     for (final r in on)
       if (r['mode'] == daily) ..._daily(now, r),
+    for (final h in habits) ..._habit(now, h),
   ]..sort(byTime);
   final repeating = [
     for (final r in on)
@@ -91,8 +78,13 @@ Iterable<Planned> _tasks(TZDateTime now, List<Json> days) sync* {
       if (time == null) continue;
       final at = TZDateTime(now.location, date.year, date.month, date.day, time.$1, time.$2);
       if (!at.isAfter(now)) continue;
-      yield Planned(PlannedKind.task, '$key/${task['id']}', at, 'Task at ${formatTime(task['notif_time'])}',
-          _or(task['text'], 'Task'));
+      yield Planned(
+        PlannedKind.task,
+        '$key/${task['id']}',
+        at,
+        'Task at ${formatTime(task['notif_time'])}',
+        _or(task['text'], 'Task'),
+      );
     }
   }
 }
@@ -104,8 +96,20 @@ Iterable<Planned> _daily(TZDateTime now, Json reminder) sync* {
     final at = TZDateTime(now.location, now.year, now.month, now.day + i, time.$1, time.$2);
     if (!at.isAfter(now) || days.isNotEmpty && !days.contains(at.weekday - 1)) continue;
     final date = dateKey(at);
-    if (reminder['last_fired_date'] == date) continue; // the PC's "Done for today"
+    if (reminder['last_fired_date'] == date) continue;
     yield Planned(PlannedKind.daily, '${reminder['id']}/$date', at, 'Reminder', _or(reminder['text'], 'Reminder'));
+  }
+}
+
+Iterable<Planned> _habit(TZDateTime now, Json habit) sync* {
+  final time = parseTime(habit['reminder_time']);
+  if (time == null) return;
+  final planned = plannedDays(habit), openToday = habitStats(habit, now).openToday;
+  final (title, text) = reminderText(habit);
+  for (var i = openToday ? 0 : 1; i < _horizonDays; i++) {
+    final at = TZDateTime(now.location, now.year, now.month, now.day + i, time.$1, time.$2);
+    if (!at.isAfter(now) || !planned(DateTime.utc(at.year, at.month, at.day))) continue;
+    yield Planned(PlannedKind.habit, '${habit['id']}/${dateKey(at)}', at, title, text);
   }
 }
 
@@ -113,7 +117,6 @@ Iterable<Planned> _interval(TZDateTime now, Json reminder, PlanSettings settings
   final raw = reminder['interval'];
   final minutes = (num.tryParse('$raw') ?? defaultInterval).round().clamp(1, 60 * 24 * 365);
   final step = Duration(minutes: minutes);
-  // In step with the PC. Without its clock, count from midnight.
   final last = DateTime.tryParse('${reminder['last_triggered']}') ?? dateOnly(now);
   final from = TZDateTime(now.location, last.year, last.month, last.day, last.hour, last.minute);
   final end = now.add(const Duration(days: _horizonDays));
@@ -123,7 +126,6 @@ Iterable<Planned> _interval(TZDateTime now, Json reminder, PlanSettings settings
   for (; found < maxPlanned && slot.isBefore(end); slot = slot.add(step)) {
     var at = slot;
     if (settings.isQuiet(at)) {
-      // Skip the round, unless rounds are so rare that they wait for morning.
       if (minutes <= settings.quietMinutes) continue;
       final (hour, minute) = settings.quietEnd;
       at = TZDateTime(now.location, slot.year, slot.month, slot.day, hour, minute);
@@ -131,8 +133,13 @@ Iterable<Planned> _interval(TZDateTime now, Json reminder, PlanSettings settings
     }
     if (!at.isAfter(now) || reminder['done_date'] == dateKey(at)) continue;
     found++;
-    yield Planned(PlannedKind.interval, '${reminder['id']}/${at.toUtc().toIso8601String()}', at, 'Reminder',
-        _or(reminder['text'], 'Reminder'));
+    yield Planned(
+      PlannedKind.interval,
+      '${reminder['id']}/${at.toUtc().toIso8601String()}',
+      at,
+      'Reminder',
+      _or(reminder['text'], 'Reminder'),
+    );
   }
 }
 

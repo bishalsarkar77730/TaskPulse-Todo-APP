@@ -1,6 +1,3 @@
-/// The first tab: what there is to do today.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -19,8 +16,6 @@ import 'task_list.dart';
 
 class TodayPage extends StatelessWidget {
   const TodayPage({super.key});
-
-  /// Phone setting: the day whose "left from yesterday" card was put away.
   static const _dismissed = 'left_from_yesterday_dismissed';
 
   Future<void> _copy(BuildContext context, TaskController tasks, String date) async {
@@ -34,8 +29,12 @@ class TodayPage extends StatelessWidget {
     final yesterday = dateKey(addDays(parseDate(date), -1));
     final undo = await tasks.move(yesterday, {for (final t in left) '${t['id']}'}, date);
     if (!context.mounted) return;
-    notify(context, left.length == 1 ? 'Moved to today' : '${left.length} tasks moved to today',
-        action: 'Undo', onAction: undo);
+    notify(
+      context,
+      left.length == 1 ? 'Moved to today' : '${left.length} tasks moved to today',
+      action: 'Undo',
+      onAction: undo,
+    );
   }
 
   @override
@@ -45,73 +44,80 @@ class TodayPage extends StatelessWidget {
     final list = tasks.day(date), left = tasks.leftFromDayBefore(date), copied = tasks.isCopied(date);
     final status = TaskController.statusOf(date, list);
     return Scaffold(
-      appBar: AppBar(title: const Text('Today'), actions: [
-        const WorkModeButton(),
-        const RefreshButton(),
-        PopupMenuButton<void>(
-          tooltip: 'More',
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              enabled: list.isNotEmpty && !copied,
-              onTap: () => _copy(context, tasks, date),
-              child: Text(copied ? 'Copied to tomorrow' : 'Copy to tomorrow'),
-            ),
-          ],
-        ),
-      ]),
+      appBar: AppBar(
+        title: const Text('Today'),
+        actions: [
+          const WorkModeButton(),
+          const RefreshButton(),
+          PopupMenuButton<void>(
+            tooltip: 'More',
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                enabled: list.isNotEmpty && !copied,
+                onTap: () => _copy(context, tasks, date),
+                child: Text(copied ? 'Copied to tomorrow' : 'Copy to tomorrow'),
+              ),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         heroTag: null,
         tooltip: 'Add task',
         onPressed: () => showAddTask(context, now),
         child: const Icon(Icons.add),
       ),
-      body: PageBody(children: [
-        const SafetyBanner(),
-        Text(DateFormat('EEEE, d MMMM').format(now), style: context.text.titleMedium),
-        if (status.total > 0) ...[
-          const SizedBox(height: 10),
-          DayProgress(status),
-        ],
-        const SizedBox(height: 16),
-        if (left.isNotEmpty && db.setting(_dismissed) != date) ...[
-          _LeftFromYesterday(
-            left: left,
-            onMove: () => _moveToToday(context, tasks, date, left),
-            onDismiss: () => db.setSetting(_dismissed, date),
-          ),
+      body: PageBody(
+        children: [
+          const SafetyBanner(),
+          Text(DateFormat('EEEE, d MMMM').format(now), style: context.text.titleMedium),
+          if (status.total > 0) ...[const SizedBox(height: 10), DayProgress(status)],
           const SizedBox(height: 16),
-        ],
-        TaskList(
-          date: date,
-          tasks: list,
-          empty: const EmptyState(
-            icon: Icons.check_circle_outline,
-            title: 'Nothing planned for today',
-            message: 'Add a task, or pick a day in the calendar to plan ahead.',
+          if (left.isNotEmpty && db.setting(_dismissed) != date) ...[
+            _LeftFromYesterday(
+              left: left,
+              onMove: () => _moveToToday(context, tasks, date, left),
+              onDismiss: () => db.setSetting(_dismissed, date),
+            ),
+            const SizedBox(height: 16),
+          ],
+          taskRows(
+            context,
+            date: date,
+            tasks: list,
+            empty: const EmptyState(
+              icon: Icons.check_circle_outline,
+              title: 'Nothing planned for today',
+              message: 'Add a task, or pick a day in the calendar to plan ahead.',
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
 
-/// A bar with "3 of 5 done", subtasks included.
 class DayProgress extends StatelessWidget {
   const DayProgress(this.status, {super.key});
   final DayStatus status;
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ExcludeSemantics(
-          child: LinearProgressIndicator(
-            value: status.share,
-            color: status.done == status.total ? context.colors.positive : null,
-          ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      ExcludeSemantics(
+        child: LinearProgressIndicator(
+          value: status.share,
+          color: status.done == status.total ? context.colors.positive : null,
         ),
-        const SizedBox(height: 6),
-        Text('${status.done} of ${status.total} done',
-            style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
-      ]);
+      ),
+      const SizedBox(height: 6),
+      Text(
+        '${status.done} of ${status.total} done',
+        style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+      ),
+    ],
+  );
 }
 
 class _LeftFromYesterday extends StatelessWidget {
@@ -127,29 +133,36 @@ class _LeftFromYesterday extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(left.length == 1 ? '1 task left from yesterday' : '${left.length} tasks left from yesterday',
-              style: context.text.titleSmall),
-          const SizedBox(height: 4),
-          for (final t in left.take(_shown))
-            Padding(
-              padding: const EdgeInsets.only(right: 8, top: 2),
-              child: Text('${t['text']}', style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              left.length == 1 ? '1 task left from yesterday' : '${left.length} tasks left from yesterday',
+              style: context.text.titleSmall,
             ),
-          if (left.length > _shown) Text('and ${left.length - _shown} more', style: muted),
-          const SizedBox(height: 4),
-          Transform.translate(
-            offset: const Offset(-12, 0), // lines the first label up with the text
-            child: Wrap(children: [
-              TextButton(onPressed: onMove, child: const Text('Move to today')),
-              TextButton(
-                onPressed: onDismiss,
-                style: TextButton.styleFrom(foregroundColor: context.colors.muted),
-                child: const Text('Leave them'),
+            const SizedBox(height: 4),
+            for (final t in left.take(_shown))
+              Padding(
+                padding: const EdgeInsets.only(right: 8, top: 2),
+                child: Text('${t['text']}', style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
-            ]),
-          ),
-        ]),
+            if (left.length > _shown) Text('and ${left.length - _shown} more', style: muted),
+            const SizedBox(height: 4),
+            Transform.translate(
+              offset: const Offset(-12, 0),
+              child: Wrap(
+                children: [
+                  TextButton(onPressed: onMove, child: const Text('Move to today')),
+                  TextButton(
+                    onPressed: onDismiss,
+                    style: TextButton.styleFrom(foregroundColor: context.colors.muted),
+                    child: const Text('Leave them'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

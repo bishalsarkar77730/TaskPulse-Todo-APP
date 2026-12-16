@@ -1,4 +1,8 @@
 include: package:flutter_lints/flutter.yaml
 
+linter:
+  rules:
+    empty_catches: false
+
 formatter:
   page_width: 120

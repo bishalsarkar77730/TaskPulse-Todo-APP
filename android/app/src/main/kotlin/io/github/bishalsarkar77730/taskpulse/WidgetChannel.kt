@@ -5,14 +5,12 @@ import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Opens a form straight away, from a widget or a long press on the app's icon. */
 object LaunchAction {
     private const val PREFIX = "io.github.bishalsarkar77730.taskpulse."
-    private val known = setOf("add_task", "add_expense", "add_note", "work_mode")
+    private val known = setOf("add_task", "add_expense", "add_note", "work_mode", "money_expenses", "money_plans", "money_loans")
 
     private var waiting: String? = null
 
-    /** Tells the running app that there is one. */
     var onNew: (() -> Unit)? = null
 
     fun intent(context: Context, action: String? = null): Intent =
@@ -27,7 +25,6 @@ object LaunchAction {
     fun take(): String? = waiting.also { waiting = null }
 }
 
-/** What lib/services/home_widgets.dart asks for. */
 class WidgetChannel(private val context: Context, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "taskpulse/widgets")
 

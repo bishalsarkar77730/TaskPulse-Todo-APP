@@ -1,9 +1,5 @@
-/// TaskPulse's look: the desktop software's palettes as Flutter themes.
-library;
-
 import 'package:flutter/material.dart';
 
-/// Colours beyond Material's own scheme. Read with `context.colors`.
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -26,8 +22,6 @@ class AppColors extends ThemeExtension<AppColors> {
 
   final Color background, surface, raised, line, lineStrong, text, muted, faint;
   final Color accent, onAccent, accentSoft, positive, negative, warning;
-
-  /// Series colours for charts, in order.
   final List<Color> chart;
 
   static const light = AppColors(
@@ -46,8 +40,13 @@ class AppColors extends ThemeExtension<AppColors> {
     negative: Color(0xFFB23B3B),
     warning: Color(0xFF8F5D0E),
     chart: [
-      Color(0xFFB85432), Color(0xFF3F6E8C), Color(0xFF6E8B3D), Color(0xFFC49A2C), //
-      Color(0xFF7A5C8E), Color(0xFF4E9A92), Color(0xFF9C6B4E),
+      Color(0xFFB85432),
+      Color(0xFF3F6E8C),
+      Color(0xFF6E8B3D),
+      Color(0xFFC49A2C),
+      Color(0xFF7A5C8E),
+      Color(0xFF4E9A92),
+      Color(0xFF9C6B4E),
     ],
   );
 
@@ -67,8 +66,13 @@ class AppColors extends ThemeExtension<AppColors> {
     negative: Color(0xFFE07A7A),
     warning: Color(0xFFD9A54A),
     chart: [
-      Color(0xFFE07B54), Color(0xFF6FA3C4), Color(0xFF9DBA6A), Color(0xFFD9B85A), //
-      Color(0xFFAC8FC0), Color(0xFF73BDB4), Color(0xFFC79877),
+      Color(0xFFE07B54),
+      Color(0xFF6FA3C4),
+      Color(0xFF9DBA6A),
+      Color(0xFFD9B85A),
+      Color(0xFFAC8FC0),
+      Color(0xFF73BDB4),
+      Color(0xFFC79877),
     ],
   );
 
@@ -83,6 +87,8 @@ extension ThemeContext on BuildContext {
   AppColors get colors => Theme.of(this).extension<AppColors>()!;
   TextTheme get text => Theme.of(this).textTheme;
 }
+
+const cardRadius = Radius.circular(8);
 
 ThemeData buildTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
@@ -109,11 +115,13 @@ ThemeData buildTheme(Brightness brightness) {
     surfaceTint: Colors.transparent,
   );
   final base = ThemeData(colorScheme: scheme, scaffoldBackgroundColor: c.background);
-  const radius = BorderRadius.all(Radius.circular(8));
+  const radius = BorderRadius.all(cardRadius);
   final shape = RoundedRectangleBorder(borderRadius: radius);
   const buttonSize = Size(0, 46);
-  OutlineInputBorder border(Color color) =>
-      OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: color));
+  OutlineInputBorder border(Color color) => OutlineInputBorder(
+    borderRadius: radius,
+    borderSide: BorderSide(color: color),
+  );
 
   return base.copyWith(
     extensions: [c],
@@ -141,14 +149,23 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: c.line),
+      ),
     ),
     dividerTheme: DividerThemeData(color: c.line, space: 1, thickness: 1),
     listTileTheme: ListTileThemeData(iconColor: c.muted, minVerticalPadding: 12),
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: buttonSize, shape: shape)),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: buttonSize, shape: shape),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-          minimumSize: buttonSize, shape: shape, foregroundColor: c.text, side: BorderSide(color: c.lineStrong)),
+        minimumSize: buttonSize,
+        shape: shape,
+        foregroundColor: c.text,
+        side: BorderSide(color: c.lineStrong),
+      ),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: shape)),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -182,28 +199,21 @@ ThemeData buildTheme(Brightness brightness) {
       showCheckmark: false,
       shape: shape,
     ),
-    segmentedButtonTheme: SegmentedButtonThemeData(
-      style: SegmentedButton.styleFrom(
-        backgroundColor: c.surface,
-        selectedBackgroundColor: c.accentSoft,
-        foregroundColor: c.muted,
-        selectedForegroundColor: c.text,
-        side: BorderSide(color: c.line),
-        shape: shape,
-      ),
-    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: c.surface,
       elevation: 0,
       height: 68,
       indicatorColor: c.accentSoft,
-      labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-            fontSize: 12,
-            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
-            color: states.contains(WidgetState.selected) ? c.text : c.muted,
-          )),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 12,
+          fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+          color: states.contains(WidgetState.selected) ? c.text : c.muted,
+        ),
+      ),
       iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(size: 23, color: states.contains(WidgetState.selected) ? c.accent : c.muted)),
+        (states) => IconThemeData(size: 23, color: states.contains(WidgetState.selected) ? c.accent : c.muted),
+      ),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: c.surface,
@@ -240,6 +250,10 @@ ThemeData buildTheme(Brightness brightness) {
       shape: shape,
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: c.accent, linearTrackColor: c.line, linearMinHeight: 5, borderRadius: BorderRadius.circular(3)),
+      color: c.accent,
+      linearTrackColor: c.line,
+      linearMinHeight: 5,
+      borderRadius: BorderRadius.circular(3),
+    ),
   );
 }

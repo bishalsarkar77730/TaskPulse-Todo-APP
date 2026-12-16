@@ -1,12 +1,3 @@
-/// Recurring reminders, ported from soft/taskpulse/controllers/reminders.py.
-///
-/// Records: `{id, text, enabled, mode: 'interval' | 'daily', interval: minutes,
-/// time: 'HH:MM', days: [0..6] (0 = Monday, [] = every day), last_triggered,
-/// last_fired_date, done_date}`. The last three are the PC timer's clock. The
-/// phone writes them only where the software does on an edit, never when a
-/// notification shows: that would sync a change every few minutes.
-library;
-
 import '../models/database.dart';
 import '../models/merge.dart';
 
@@ -14,7 +5,6 @@ const interval = 'interval', daily = 'daily';
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const defaultInterval = 20, maxInterval = 1440;
 
-/// `'9:05'` -> `(9, 5)`, or null when it isn't a time of day.
 (int, int)? parseTime(Object? value) {
   final parts = '$value'.split(':').take(2).map((p) => int.tryParse(p.trim())).toList();
   if (parts.length != 2) return null;
@@ -24,16 +14,14 @@ const defaultInterval = 20, maxInterval = 1440;
 }
 
 List<int> cleanDays(Object? days) => {
-      for (final day in days is Iterable ? days : const [])
-        if (_int(day) case final d? when d >= 0 && d < 7) d
-    }.toList()
-      ..sort();
+  for (final day in days is Iterable ? days : const [])
+    if (_int(day) case final d? when d >= 0 && d < 7) d,
+}.toList()..sort();
 
 int? _int(Object? value) => value is num ? value.toInt() : int.tryParse('$value'.trim());
 
 String timeKey(int hour, int minute) => '${'$hour'.padLeft(2, '0')}:${'$minute'.padLeft(2, '0')}';
 
-/// `'09:00'` -> `'9:00 AM'`.
 String formatTime(Object? value) {
   final parsed = parseTime(value);
   if (parsed == null) return '${value ?? ''}';
@@ -41,7 +29,6 @@ String formatTime(Object? value) {
   return '${hour % 12 == 0 ? 12 : hour % 12}:${'$minute'.padLeft(2, '0')} ${hour < 12 ? 'AM' : 'PM'}';
 }
 
-/// "Every 20 minutes", "Daily at 9:00 AM" or "Mon, Wed at 9:00 AM".
 String scheduleText(Json reminder) {
   if (reminder['mode'] == daily) {
     final days = cleanDays(reminder['days']), at = formatTime(reminder['time'] ?? '09:00');
@@ -61,14 +48,12 @@ String scheduleText(Json reminder) {
 
 bool isEnabled(Json reminder) => reminder['enabled'] as bool? ?? true;
 
-/// Saving throws a [FormatException] whose message is for the user.
 class RemindersController {
   RemindersController(this.db);
   final AppDatabase db;
 
-  /// By name: ids are random, so the stored order means nothing.
-  List<Json> all() => db.reminders.all()
-    ..sort((a, b) => '${a['text']}'.toLowerCase().compareTo('${b['text']}'.toLowerCase()));
+  List<Json> all() =>
+      db.reminders.all()..sort((a, b) => '${a['text']}'.toLowerCase().compareTo('${b['text']}'.toLowerCase()));
 
   Json? get(String id) => db.reminders.get(id);
 
@@ -89,23 +74,27 @@ class RemindersController {
     return {'mode': interval, 'interval': minutes};
   }
 
-  Future<Json> add(String text,
-          {String mode = interval,
-          int? minutes = defaultInterval,
-          String time = '09:00',
-          Iterable<int> days = const []}) async =>
-      db.reminders.save({
-        'text': _text(text),
-        'enabled': true,
-        'last_triggered': nowIso(),
-        ..._schedule(mode, minutes, time, days),
-      });
+  Future<Json> add(
+    String text, {
+    String mode = interval,
+    int? minutes = defaultInterval,
+    String time = '09:00',
+    Iterable<int> days = const [],
+  }) async => db.reminders.save({
+    'text': _text(text),
+    'enabled': true,
+    'last_triggered': nowIso(),
+    ..._schedule(mode, minutes, time, days),
+  });
 
-  Future<Json?> update(String id, String text,
-      {String mode = interval,
-      int? minutes = defaultInterval,
-      String time = '09:00',
-      Iterable<int> days = const []}) async {
+  Future<Json?> update(
+    String id,
+    String text, {
+    String mode = interval,
+    int? minutes = defaultInterval,
+    String time = '09:00',
+    Iterable<int> days = const [],
+  }) async {
     final reminder = get(id);
     if (reminder == null) return null;
     final name = _text(text), schedule = _schedule(mode, minutes, time, days);
@@ -113,7 +102,7 @@ class RemindersController {
       ..removeWhere((key, _) => const ['interval', 'time', 'days', 'mode'].contains(key))
       ..addAll(schedule)
       ..['text'] = name
-      ..['last_fired_date'] = null; // a daily reminder may ring today if due
+      ..['last_fired_date'] = null;
     return db.reminders.save(reminder);
   }
 
@@ -121,11 +110,10 @@ class RemindersController {
     final reminder = get(id);
     if (reminder == null) return;
     reminder['enabled'] = enabled;
-    if (enabled) reminder['last_triggered'] = nowIso(); // restart the clock
+    if (enabled) reminder['last_triggered'] = nowIso();
     await db.reminders.save(reminder);
   }
 
-  /// Moves the reminder to Recently deleted.
   Future<void> delete(String id) => db.reminders.delete(id);
 
   Future<void> undoDelete(String id) async {

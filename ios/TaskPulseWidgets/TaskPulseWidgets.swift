@@ -1,6 +1,3 @@
-// The home screen widgets for the iPhone. Not part of the Xcode project yet:
-// see README.md in this folder.
-
 import SwiftUI
 import WidgetKit
 
@@ -12,8 +9,6 @@ struct TaskPulseWidgets: WidgetBundle {
   }
 }
 
-// MARK: - Today
-
 struct Item: Decodable, Identifiable {
   let id: String
   let text: String
@@ -23,7 +18,6 @@ struct Item: Decodable, Identifiable {
   let subtasksDone: Int
 }
 
-/// Days as `yyyy-MM-dd`, saved by WidgetBridge.swift. Nil when signed out.
 func savedDays() -> [String: [Item]]? {
   guard let data = UserDefaults(suiteName: widgetGroup)?.data(forKey: widgetDaysKey) else { return nil }
   return try? JSONDecoder().decode([String: [Item]].self, from: data)
@@ -52,7 +46,6 @@ struct TodayEntry: TimelineEntry {
     } else if items.isEmpty {
       message = "Nothing planned for today"
     } else {
-      // Subtasks count as items, as in the app.
       let total = items.reduce(0) { $0 + 1 + $1.subtasks }
       let done = items.reduce(0) { $0 + ($1.done ? 1 : 0) + $1.subtasksDone }
       message = "\(done) of \(total) done"
@@ -75,7 +68,6 @@ struct TodayProvider: TimelineProvider {
     completion(context.isPreview ? placeholder(in: context) : TodayEntry(date: Date(), days: savedDays()))
   }
 
-  /// Now, and each midnight of the next week. The app reloads it at changes.
   func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
     let days = savedDays(), now = Date(), calendar = Calendar.current
     let midnights = (1...8).compactMap {
@@ -96,7 +88,6 @@ struct TodayView: View {
       Text(entry.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
         .font(.headline)
       Text(entry.message).font(.footnote).foregroundColor(.secondary)
-      // What is still to do first: there is no scrolling here.
       ForEach((entry.items.filter { !$0.done } + entry.items.filter(\.done)).prefix(rows)) { item in
         HStack(spacing: 6) {
           Image(systemName: item.done ? "checkmark.square.fill" : "square")
@@ -129,8 +120,6 @@ struct TodayWidget: Widget {
       .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }
-
-// MARK: - Quick add
 
 struct QuickEntry: TimelineEntry { let date: Date }
 
@@ -175,16 +164,13 @@ struct QuickAddWidget: Widget {
     StaticConfiguration(kind: "quick_add", provider: QuickProvider()) { _ in QuickAddView() }
       .configurationDisplayName("Quick add")
       .description("Add a task, an expense or a note with one tap.")
-      .supportedFamilies([.systemMedium]) // small widgets can't have several links
+      .supportedFamilies([.systemMedium])
   }
 }
-
-// MARK: - Look
 
 private let accent = Color(red: 0xB8 / 255, green: 0x54 / 255, blue: 0x32 / 255)
 
 extension View {
-  /// iOS 17 draws the background and margins itself.
   @ViewBuilder func widgetSurface() -> some View {
     if #available(iOS 17.0, *) {
       containerBackground(Color(.systemBackground), for: .widget)

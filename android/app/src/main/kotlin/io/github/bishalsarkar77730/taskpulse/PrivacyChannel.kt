@@ -9,9 +9,7 @@ import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** The native half of lib/services/privacy.dart. */
 class PrivacyChannel(context: Context, messenger: BinaryMessenger) {
-    /** Kept, so that a new activity is protected like the one before. */
     private var blocked = false
 
     var activity: Activity? = null
@@ -36,7 +34,7 @@ class PrivacyChannel(context: Context, messenger: BinaryMessenger) {
                 "copySecret" -> {
                     val clip = ClipData.newPlainText("", call.arguments as? String ?: "")
                     clip.description.extras = PersistableBundle().apply {
-                        putBoolean("android.content.extra.IS_SENSITIVE", true)     // known to Android 13 and newer
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
                     }
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
                     result.success(null)

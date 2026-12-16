@@ -21,8 +21,6 @@ class WidgetRulesTest {
     private fun view(at: Long = now, ticks: List<Tick> = emptyList(), zone: ZoneId = kolkata, of: Snapshot? = snapshot) =
         todayView(of, ticks, at, zone)
 
-    // ── the day ──────────────────────────────────────────────────────────
-
     @Test fun `counts subtasks as the app does`() = assertEquals(2 to 4, view().let { it.done to it.total })
 
     @Test fun `follows the clock past midnight`() {
@@ -42,8 +40,6 @@ class WidgetRulesTest {
         assertEquals(at("2026-12-17T00:00"), nextDay(now, kolkata))
         assertEquals(at("2026-11-02T00:00", newYork), nextDay(at("2026-11-01T00:30", newYork), newYork))
     }
-
-    // ── ticks ────────────────────────────────────────────────────────────
 
     private val tick = Tick("2026-12-16", "a", true, now)
 
@@ -77,8 +73,6 @@ class WidgetRulesTest {
         assertThrows(IllegalArgumentException::class.java) { snapshotOf("text") }
         assertThrows(IllegalArgumentException::class.java) { tickOf(mapOf("date" to "2026-12-16", "id" to "a")) }
     }
-
-    // ── the engine ───────────────────────────────────────────────────────
 
     private val use = EngineUse()
 
@@ -123,8 +117,6 @@ class WidgetRulesTest {
         use.closed()
         assertEquals(EngineUse.Next.KEEP, use.closed())
     }
-
-    // ── afterwards ───────────────────────────────────────────────────────
 
     @Test fun `what follows a run`() {
         assertEquals(After.DONE, afterRun(Reason.TICK, answered = true, waiting = false, attempt = 0))

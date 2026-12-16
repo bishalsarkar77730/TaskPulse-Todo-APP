@@ -1,6 +1,3 @@
-/// Editing and deleting the account.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -70,53 +67,69 @@ class _ProfileFormState extends State<_ProfileForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Field('Name',
-            child: TextField(
-              controller: _name,
-              enabled: !_busy,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-            )),
-        Field('Email',
-            child: TextField(
-              controller: _email,
-              enabled: !_busy,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              textInputAction: TextInputAction.next,
-            )),
-        Field('New password',
-            child: SecretField(
-              controller: _password,
-              enabled: !_busy,
-              hint: 'Leave empty to keep yours',
-              autofillHints: const [AutofillHints.newPassword],
-              textInputAction: TextInputAction.next,
-            )),
-        Field('New password again',
-            child: SecretField(
-              controller: _again,
-              enabled: !_busy,
-              autofillHints: const [AutofillHints.newPassword],
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
-            )),
-        if (_db.sync.hasDatabase)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Text('A new email or password also applies on your computer after it syncs.',
-                style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Field(
+        'Name',
+        child: TextField(
+          controller: _name,
+          enabled: !_busy,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+        ),
+      ),
+      Field(
+        'Email',
+        child: TextField(
+          controller: _email,
+          enabled: !_busy,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          textInputAction: TextInputAction.next,
+        ),
+      ),
+      Field(
+        'New password',
+        child: SecretField(
+          controller: _password,
+          enabled: !_busy,
+          hint: 'Leave empty to keep yours',
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.next,
+        ),
+      ),
+      Field(
+        'New password again',
+        child: SecretField(
+          controller: _again,
+          enabled: !_busy,
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _save(),
+        ),
+      ),
+      if (_db.sync.hasDatabase)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(
+            'A new email or password also applies on your computer after it syncs.',
+            style: context.text.bodySmall?.copyWith(color: context.colors.muted),
           ),
-        FormProblem(_problem),
-        SubmitButton('Save', busyLabel: 'Saving…', busy: _busy, onPressed: _save),
-      ]);
+        ),
+      FormProblem(_problem),
+      SubmitButton('Save', busyLabel: 'Saving…', busy: _busy, onPressed: _save),
+    ],
+  );
 }
 
 Future<void> deleteAccount(BuildContext context) async {
   final navigator = Navigator.of(context), messenger = ScaffoldMessenger.of(context);
-  final deleted =
-      await showFormSheet<bool>(context, title: 'Delete your account', builder: (_) => const [_DeleteForm()]);
+  final deleted = await showFormSheet<bool>(
+    context,
+    title: 'Delete your account',
+    builder: (_) => const [_DeleteForm()],
+  );
   if (deleted != true) return;
   navigator.popUntil((route) => route.isFirst);
   messenger.showSnackBar(const SnackBar(content: Text('Your account was deleted')));
@@ -162,42 +175,54 @@ class _DeleteFormState extends State<_DeleteForm> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_busy,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('This erases your account, tasks, notes, money records and saved passwords from this phone. '
-              'It can\'t be undone.'),
-          const SizedBox(height: 16),
-          if (_connected) ...[
-            RowGroup(children: [
+    canPop: !_busy,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'This erases your account, tasks, notes, money records and saved passwords from this phone. '
+          'It can\'t be undone.',
+        ),
+        const SizedBox(height: 16),
+        if (_connected) ...[
+          RowGroup(
+            children: [
               CheckboxListTile(
                 value: _everywhere,
                 onChanged: _busy ? null : (on) => setState(() => _everywhere = on!),
                 controlAffinity: ListTileControlAffinity.leading,
                 title: const Text('Also delete everything from my database'),
               ),
-            ]),
-            const SizedBox(height: 10),
-            Text(
-                'If you use TaskPulse on a computer or another phone, delete the account there too, or it will put '
-                'it back.',
-                style: TextStyle(color: context.colors.muted)),
-            const SizedBox(height: 16),
-          ],
-          Field('Your password, to confirm',
-              child: SecretField(
-                controller: _password,
-                enabled: !_busy,
-                autofillHints: const [AutofillHints.password],
-                textInputAction: TextInputAction.done,
-                onChanged: (_) => setState(() => _problem = null),
-                onSubmitted: (_) => _delete(),
-              )),
-          FormProblem(_problem),
-          SubmitButton('Delete account',
-              busyLabel: 'Deleting…',
-              busy: _busy,
-              destructive: true,
-              onPressed: _password.text.isEmpty ? null : _delete),
-        ]),
-      );
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'If you use TaskPulse on a computer or another phone, delete the account there too, or it will put '
+            'it back.',
+            style: TextStyle(color: context.colors.muted),
+          ),
+          const SizedBox(height: 16),
+        ],
+        Field(
+          'Your password, to confirm',
+          child: SecretField(
+            controller: _password,
+            enabled: !_busy,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() => _problem = null),
+            onSubmitted: (_) => _delete(),
+          ),
+        ),
+        FormProblem(_problem),
+        SubmitButton(
+          'Delete account',
+          busyLabel: 'Deleting…',
+          busy: _busy,
+          destructive: true,
+          onPressed: _password.text.isEmpty ? null : _delete,
+        ),
+      ],
+    ),
+  );
 }

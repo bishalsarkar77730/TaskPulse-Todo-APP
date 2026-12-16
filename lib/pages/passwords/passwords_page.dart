@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/vault.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
@@ -20,7 +21,6 @@ class PasswordsPage extends StatelessWidget {
     return PrivateScreen(
       child: vault.isUnlocked
           ? Listener(
-              // Any touch counts as activity.
               behavior: HitTestBehavior.translucent,
               onPointerDown: (_) => vault.touch(),
               child: _EntryList(vault),
@@ -58,85 +58,94 @@ class _EntryListState extends State<_EntryList> {
 
   @override
   Widget build(BuildContext context) {
-    final vault = widget.vault, entries = vault.entries(_search.text);
-    final none = entries.isEmpty && _search.text.trim().isEmpty;
+    final vault = widget.vault, words = _search.text.trim();
+    final entries = context.read<AppDatabase>().cached(('passwords', words), () => vault.entries(words));
+    final none = entries.isEmpty && words.isEmpty;
     return Scaffold(
-      appBar: AppBar(title: const Text('Passwords'), actions: [
-        IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock_outline), onPressed: vault.lock),
-        const SizedBox(width: 4),
-      ]),
+      appBar: AppBar(
+        title: const Text('Passwords'),
+        actions: [
+          IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock_outline), onPressed: vault.lock),
+          const SizedBox(width: 4),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         heroTag: null,
         tooltip: 'Add password',
         onPressed: () => showEntryForm(context, vault),
         child: const Icon(Icons.add),
       ),
-      body: LayoutBuilder(builder: (context, size) {
-        final side = ((size.maxWidth - 720) / 2).clamp(0.0, double.infinity);
-        return ListView.builder(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: pagePadding + EdgeInsets.symmetric(horizontal: side),
-          itemCount: entries.isEmpty ? 2 : entries.length + 1,
-          itemBuilder: (context, i) {
-            if (i == 0) return none ? const SizedBox() : _searchField();
-            if (none) {
-              return const EmptyState(
-                icon: Icons.key_outlined,
-                title: 'No passwords saved',
-                message: 'Add your first login. Its password is encrypted before it is saved.',
-              );
-            }
-            if (entries.isEmpty) {
-              return const EmptyState(
-                  icon: Icons.search, title: 'No matches', message: 'Try a different service, username or website.');
-            }
-            return _row(context, entries[i - 1]);
-          },
-        );
-      }),
+      body: LayoutBuilder(
+        builder: (context, size) {
+          final side = ((size.maxWidth - 720) / 2).clamp(0.0, double.infinity);
+          return ListView.builder(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: pagePadding + EdgeInsets.symmetric(horizontal: side),
+            itemCount: entries.isEmpty ? 2 : entries.length + 1,
+            itemBuilder: (context, i) {
+              if (i == 0) return none ? const SizedBox() : _searchField();
+              if (none) {
+                return const EmptyState(
+                  icon: Icons.key_outlined,
+                  title: 'No passwords saved',
+                  message: 'Add your first login. Its password is encrypted before it is saved.',
+                );
+              }
+              if (entries.isEmpty) {
+                return const EmptyState(
+                  icon: Icons.search,
+                  title: 'No matches',
+                  message: 'Try a different service, username or website.',
+                );
+              }
+              return _row(context, entries[i - 1]);
+            },
+          );
+        },
+      ),
     );
   }
 
   Widget _searchField() => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextField(
-          controller: _search,
-          autocorrect: false,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: 'Search passwords',
-            prefixIcon: const Icon(Icons.search, size: 20),
-            suffixIcon: _search.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear search',
-                    icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => setState(_search.clear),
-                  ),
-          ),
-          onChanged: (_) {
-            widget.vault.touch();
-            setState(() {});
-          },
-        ),
-      );
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      controller: _search,
+      autocorrect: false,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search passwords',
+        prefixIcon: const Icon(Icons.search, size: 20),
+        suffixIcon: _search.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: () => setState(_search.clear),
+              ),
+      ),
+      onChanged: (_) {
+        widget.vault.touch();
+        setState(() {});
+      },
+    ),
+  );
 
   Widget _row(BuildContext context, Json entry) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.only(left: 14, right: 4),
-            title: Text('${entry['service']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            titleTextStyle: context.text.titleMedium,
-            subtitle: Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitleTextStyle: context.text.bodyMedium?.copyWith(color: context.colors.muted),
-            trailing: IconButton(
-              tooltip: 'Copy password',
-              icon: const Icon(Icons.copy, size: 20),
-              onPressed: () => _copy('${entry['id']}'),
-            ),
-            onTap: () => showEntry(context, widget.vault, '${entry['id']}'),
-          ),
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.only(left: 14, right: 4),
+        title: Text('${entry['service']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        titleTextStyle: context.text.titleMedium,
+        subtitle: Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitleTextStyle: context.text.bodyMedium?.copyWith(color: context.colors.muted),
+        trailing: IconButton(
+          tooltip: 'Copy password',
+          icon: const Icon(Icons.copy, size: 20),
+          onPressed: () => _copy('${entry['id']}'),
         ),
-      );
+        onTap: () => showEntry(context, widget.vault, '${entry['id']}'),
+      ),
+    ),
+  );
 }

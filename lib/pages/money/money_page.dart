@@ -1,6 +1,3 @@
-/// Money, one month at a time. The month in the app bar drives every tab.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -21,7 +18,9 @@ import 'overview_tab.dart';
 import 'plans_tab.dart';
 
 class MoneyPage extends StatefulWidget {
-  const MoneyPage({super.key});
+  const MoneyPage({super.key, this.tab = 0});
+  final int tab;
+  static const expenses = 1, plans = 3, loans = 4;
 
   @override
   State<MoneyPage> createState() => _MoneyPageState();
@@ -31,9 +30,10 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
   static const _tabs = ['Overview', 'Expenses', 'Accounts', 'Bills & savings', 'Loans & lending', 'Budget'];
 
   late final _fin = FinanceController(context.read<AppDatabase>(), onLimitExceeded: _overLimit);
-  late final _controller = TabController(length: _tabs.length, vsync: this)..addListener(_tabChanged);
+  late final _controller = TabController(length: _tabs.length, vsync: this, initialIndex: widget.tab)
+    ..addListener(_tabChanged);
   late String _month = _fin.currentMonth;
-  int _tab = 0;
+  late int _tab = widget.tab;
 
   @override
   void dispose() {
@@ -46,16 +46,13 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
   }
 
   void _overLimit(Json entry) => notify(
-      context,
-      '${entry['category']} is over its monthly limit: ${money(entry['spent'])} of ${money(entry['limit'])}, '
-      '${money(-entry['remaining'])} over.');
+    context,
+    '${entry['category']} is over its monthly limit: ${money(entry['spent'])} of ${money(entry['limit'])}, '
+    '${money(-entry['remaining'])} over.',
+  );
 
   void _showMonth(String month) => setState(() => _month = month);
 
-  /// Sets up the month's statuses. While the user's database can't be reached
-  /// this waits: another device may already have paid this month's bills, and
-  /// newer "pending" rows from here would hide that. Without a row, an item
-  /// counts as pending anyway.
   void _ensureMonth(AppDatabase db, SyncService sync) {
     if (sync.hasDatabase && sync.state != SyncState.synced || db.isMonthInitialized(_month)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -78,7 +75,10 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
           const RefreshButton(),
           if (_month != current)
             IconButton(
-                tooltip: 'This month', icon: const Icon(Icons.today_outlined), onPressed: () => _showMonth(current)),
+              tooltip: 'This month',
+              icon: const Icon(Icons.today_outlined),
+              onPressed: () => _showMonth(current),
+            ),
           IconButton(
             tooltip: 'Previous month',
             icon: const Icon(Icons.chevron_left),
@@ -100,7 +100,6 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
       ),
       body: TabBarView(
         controller: _controller,
-        // Sideways swipes delete expenses; they shouldn't also change the tab.
         physics: const NeverScrollableScrollPhysics(),
         children: [
           OverviewTab(_fin, _month),
@@ -122,5 +121,9 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
   }
 
   Widget _add(String label, VoidCallback onPressed) => FloatingActionButton.extended(
-      heroTag: 'money', onPressed: onPressed, icon: const Icon(Icons.add), label: Text(label));
+    heroTag: 'money',
+    onPressed: onPressed,
+    icon: const Icon(Icons.add),
+    label: Text(label),
+  );
 }

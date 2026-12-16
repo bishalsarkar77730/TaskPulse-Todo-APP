@@ -1,5 +1,4 @@
-/// One kind of record, limited to the signed-in user.
-library;
+import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
@@ -8,45 +7,67 @@ import 'merge.dart';
 
 String newId() => const Uuid().v4();
 
-/// Top-level records such as notes and expenses. `all()` and `get()` return
-/// copies: change one and pass it to `save()`.
 class Repository {
   Repository(this.db, this.name, {this.keyField = 'id', this.trashType, this.label});
 
   final AppDatabase db;
-
-  /// Collection name, the same here and in the user's database.
   final String name;
   final String keyField;
-
-  /// Set when deleted records go to Recently deleted.
   final String? trashType;
   final String Function(Json record)? label;
-
-  // How the stored document relates to the record callers see.
   String? keyOf(Json doc) => doc[keyField]?.toString();
   Json unwrap(Json doc) => doc;
   Json wrap(Json record) => record;
 
-  List<Json> all() => [for (final d in db.store.all(name, db.uid).values) unwrap(d)];
+  Json share(Json doc) => doc;
+
+  List<Json> all() => [...each()];
+
+  Iterable<Json> each() => db.store.each(name, db.uid).map((e) => unwrap(e.value));
+
+  List<Json> views() => [for (final doc in db.store.views(name, db.uid)) share(doc)];
+
+  Iterable<Json> viewsIn(String month) => db.store
+      .views(name, db.uid, mentioning: '"$month')
+      .map(share)
+      .where((record) => '${record['date'] ?? ''}'.startsWith(month));
+
+  Iterable<(String, String)> stamps() => db.store.stamps(name, db.uid);
+
+  int get count => db.store.count(name, db.uid);
 
   Json? get(String key) {
     final doc = db.store.get(name, db.uid, key);
     return doc == null ? null : unwrap(doc);
   }
 
-  List<Json> where(Json fields) =>
-      all().where((r) => fields.entries.every((f) => r[f.key] == f.value)).toList();
+  List<Json> where(Json fields) {
+    final text = fields.values.whereType<String>().firstOrNull;
+    return [
+      for (final MapEntry(value: doc) in db.store.each(
+        name,
+        db.uid,
+        mentioning: text == null ? null : jsonEncode(text),
+      ))
+        if (unwrap(doc) case final record when fields.entries.every((f) => record[f.key] == f.value)) record,
+    ];
+  }
 
-  /// Stores [record], giving it an id if it has none, and returns it. Fields
-  /// it doesn't mention are kept, as the desktop software and the database do.
   Future<Json> save(Json record) async {
     if (keyField == 'id' && '${record['id'] ?? ''}'.isEmpty) record['id'] = newId();
     final doc = wrap(record), key = keyOf(doc)!;
     await db.write(name, {
-      key: {...?db.store.get(name, db.uid, key), ...doc, 'user_id': db.uid, 'updated_at': nowIso()}
+      key: {...?db.store.get(name, db.uid, key), ...doc, 'user_id': db.uid, 'updated_at': nowIso()},
     });
     return record;
+  }
+
+  Future<void> saveAll(Iterable<Json> records) {
+    final now = nowIso(), docs = {for (final record in records) keyOf(wrap(record))!: wrap(record)};
+    return db.write(name, {
+      for (final MapEntry(:key, value: doc) in docs.entries)
+        key: {...?db.store.get(name, db.uid, key), ...doc, 'user_id': db.uid, 'updated_at': now},
+    });
   }
 
   Future<void> delete(String key) async {
@@ -59,19 +80,19 @@ class Repository {
   Future<void> deleteWhere(Json fields) => db.erase(name, [for (final r in where(fields)) keyOf(wrap(r))!]);
 }
 
-/// Habits and goals, stored as `{"data": {...}}`.
 class NestedRepository extends Repository {
   NestedRepository(super.db, super.name, {super.trashType, super.label});
 
   @override
   String? keyOf(Json doc) => (doc['data'] as Map?)?['id']?.toString();
   @override
-  Json unwrap(Json doc) => Json.from(doc['data'] as Map? ?? doc);
+  Json unwrap(Json doc) => Json.from(share(doc));
+  @override
+  Json share(Json doc) => doc['data'] as Json? ?? doc;
   @override
   Json wrap(Json record) => {'data': record};
 }
 
-/// A single record per user: the budget.
 class SingletonRepository extends Repository {
   SingletonRepository(super.db, super.name, this.recordId, this.defaults);
   final String recordId;
@@ -81,38 +102,34 @@ class SingletonRepository extends Repository {
   Future<Json> store(Json record) => save(record..['id'] = recordId);
 }
 
-/// What happened to a recurring item in a month (bill paid, EMI paid...).
 class MonthlyStatusRepository extends Repository {
   MonthlyStatusRepository(super.db, super.name, this.refField, {this.linksSpend = false});
   final String refField;
   final bool linksSpend;
 
-  Map<String, Json> forMonth(String month) => {for (final r in where({'month': month})) '${r[refField]}': r};
+  Map<String, Json> forMonth(String month) => {
+    for (final r in where({'month': month})) '${r[refField]}': r,
+  };
   List<Json> forRecord(String ref) => where({refField: ref});
-
-  Future<Json> setStatus(String ref, String month, String status, {String? linkedSpendId}) => save({
-        'id': '${ref}_$month',
-        refField: ref,
-        'month': month,
-        'status': status,
-        if (linksSpend) 'linked_spend_id': linkedSpendId,
-      });
 
   Future<void> deleteForRecord(String ref) => deleteWhere({refField: ref});
 }
 
-/// One record per day holding that day's tasks. Tasks are stamped one by one
-/// so edits made on another device to other tasks of the day survive.
 class TaskRepository extends Repository {
   TaskRepository(AppDatabase db) : super(db, 'todos', keyField: 'date');
 
   List<Json> day(String date) => tasksOf(get(date));
 
+  List<Json> from(String date) => [
+    for (final key in db.store.keys(name, db.uid))
+      if (key.compareTo(date) >= 0) ?get(key),
+  ];
+
   Future<void> saveDay(String date, List<Json> tasks) => saveDays({date: tasks});
 
   Future<void> saveDays(Map<String, List<Json>> days) => _store({
-        for (final e in days.entries) e.key: {...?get(e.key), 'date': e.key, 'tasks': e.value}
-      });
+    for (final e in days.entries) e.key: {...?get(e.key), 'date': e.key, 'tasks': e.value},
+  });
 
   @override
   Future<Json> save(Json record) async {
@@ -130,29 +147,14 @@ class TaskRepository extends Repository {
           'user_id': db.uid,
           'updated_at': now,
           'last_updated': now,
-        }
+        },
     });
   }
 
-  /// Adds a copy of [task] to each date (repeating tasks).
-  Future<void> addToDays(Json task, Iterable<String> dates) => saveDays({
-        for (final date in dates)
-          date: [...day(date), {...task, 'id': newId()}]
-      });
-
   bool isReplicated(String date) => get(date)?['replicated_to_tomorrow'] == true;
-  Future<void> markReplicated(String date) =>
-      save({...?get(date), 'date': date, 'replicated_to_tomorrow': true});
-
-  /// Drops every task of a repeating series on [from] and later.
-  Future<void> removeSeries(String seriesId, {String from = ''}) => saveDays({
-        for (final doc in all())
-          if ('${doc['date']}'.compareTo(from) >= 0 && tasksOf(doc).any((t) => t['series_id'] == seriesId))
-            '${doc['date']}': tasksOf(doc).where((t) => t['series_id'] != seriesId).toList()
-      });
+  Future<void> markReplicated(String date) => save({...?get(date), 'date': date, 'replicated_to_tomorrow': true});
 }
 
-/// Recently deleted items. They stay on this phone.
 class TrashRepository {
   TrashRepository(this.db);
   static const retentionDays = 30;
@@ -170,25 +172,32 @@ class TrashRepository {
     });
   }
 
-  /// Newest first; drops what is older than [retentionDays].
   List<Json> all() {
     final cutoff = DateTime.now().subtract(const Duration(days: retentionDays)).toIso8601String();
     final items = db.store.all('trash', db.uid);
     final old = [
       for (final e in items.entries)
-        if ('${e.value['deleted_at']}'.compareTo(cutoff) < 0) e.key
+        if ('${e.value['deleted_at']}'.compareTo(cutoff) < 0) e.key,
     ];
     if (old.isNotEmpty) db.store.remove('trash', db.uid, old);
     old.forEach(items.remove);
     return items.values.toList()..sort((a, b) => '${b['deleted_at']}'.compareTo('${a['deleted_at']}'));
   }
 
+  Future<void> renameAccount(String from, String to) => db.store.putAll('trash', db.uid, {
+    for (final item in all())
+      if (item case {'type': 'spend', 'payload': {'source': final source}} when source == from)
+        '${item['id']}': {
+          ...item,
+          'payload': {...item['payload'] as Map, 'source': to},
+        },
+  });
+
   Future<void> remove(String id) async {
     await db.store.remove('trash', db.uid, [id]);
     db.changed();
   }
 
-  /// Puts an item back where it came from.
   Future<bool> restore(String id) async {
     final item = db.store.get('trash', db.uid, id);
     if (item == null) return false;

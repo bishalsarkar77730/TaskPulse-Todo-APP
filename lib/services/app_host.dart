@@ -1,8 +1,3 @@
-/// Opens and closes the store. On Android one Flutter engine serves the app on
-/// screen and background work (EngineHost.kt), so the store is never opened
-/// twice, and is closed properly when nobody needs it.
-library;
-
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -22,25 +17,16 @@ class AppHost extends ChangeNotifier {
   }) : _visible = !background,
        _shown = !background;
 
-  // Replaced in tests.
   final Future<LocalStore> Function() openStore;
   final AppDatabase Function(LocalStore) createDatabase;
   final AppServices Function(AppDatabase) createServices;
-
-  /// Waits until the pages are gone, so that they can save before the store closes.
   final Future<void> Function() settle;
 
   static const channel = MethodChannel('taskpulse/host');
-
-  /// Null until the store is open.
   AppServices? get services => _services;
   AppServices? _services;
-
-  /// Why it couldn't be opened; usually the phone is still locked.
   Object? get error => _error;
   Object? _error;
-
-  /// Whether there are pages to build. Background work has none.
   bool get shown => _shown;
   bool _shown;
   bool _visible;
@@ -52,9 +38,7 @@ class AppHost extends ChangeNotifier {
     if (_visible) unawaited(open());
     try {
       await channel.invokeMethod<void>('ready');
-    } on MissingPluginException {
-      // Only Android works in the background.
-    }
+    } on MissingPluginException {}
   }
 
   @visibleForTesting
@@ -82,16 +66,18 @@ class AppHost extends ChangeNotifier {
     _shown = true;
     if (!wasShown) notifyListeners();
     if (services != null) {
-      services.db.sync.resume(); // it paused in the background
-      services.db.changed(); // the day may have changed
-      if (!wasShown) unawaited(services.widgets.applyTicks());
+      services.db.sync.resume();
+      services.db.changed();
+      if (!wasShown) {
+        unawaited(services.widgets.applyTicks());
+        unawaited(services.spending.applyNoted());
+      }
     }
     await open();
   }
 
   Future<void> _do(Future<void> Function() job) => _lane = _lane.then((_) => job());
 
-  /// Does nothing if it is open. Safe to try again after an [error].
   Future<void> open() => _do(() async {
     if (_services != null) return;
     if (_error != null) {
@@ -100,13 +86,13 @@ class AppHost extends ChangeNotifier {
     }
     try {
       final db = createDatabase(await openStore());
-      final services = createServices(db); // before syncing: it passes on what arrives
+      final services = createServices(db);
       db.auth.resume();
-      if (!_visible) unawaited(db.sync.pause()); // no regular checks
+      if (!_visible) unawaited(db.sync.pause());
       _services = services;
       final started = services.start(visible: _visible);
       if (_visible) {
-        unawaited(started); // the pages don't wait for it
+        unawaited(started);
       } else {
         await started;
       }
@@ -126,17 +112,17 @@ class AppHost extends ChangeNotifier {
     notifyListeners();
     await settle();
     await services.widgets.push();
+    await services.spending.push();
     await services.db.sync.pause().timeout(const Duration(seconds: 5), onTimeout: () {});
     services.dispose();
     services.db.sync.dispose();
     await services.db.store.close();
   });
 
-  /// Without a screen there are no frames, so this asks for one.
   static Future<void> _rebuild() async {
     final binding = WidgetsBinding.instance..scheduleWarmUpFrame();
     await binding.endOfFrame.timeout(const Duration(seconds: 1), onTimeout: () {});
-    await Future<void>.delayed(Duration.zero); // a page may save right after it is gone
+    await Future<void>.delayed(Duration.zero);
   }
 
   @override

@@ -4,8 +4,6 @@ import 'package:flutter_quill/flutter_quill.dart';
 import '../../core/theme.dart';
 import '../../widgets/widgets.dart';
 
-/// Formatting for the note editor, above the keyboard. The same tools as on
-/// the computer.
 class NoteToolbar extends StatelessWidget {
   const NoteToolbar(this.controller, {super.key});
   final QuillController controller;
@@ -14,57 +12,62 @@ class NoteToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextFieldTapRegion(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.colors.surface,
-            border: Border(top: BorderSide(color: context.colors.line)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: 50,
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) {
-                  final buttons = _buttons(context);
-                  return LayoutBuilder(builder: (context, size) {
-                    if (size.maxWidth < buttons.length * _buttonSize) {
-                      return ListView(scrollDirection: Axis.horizontal, children: buttons);
-                    }
-                    return Row(
-                      mainAxisAlignment: size.maxWidth < 520 ? MainAxisAlignment.spaceEvenly : MainAxisAlignment.center,
-                      children: buttons,
-                    );
-                  });
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        border: Border(top: BorderSide(color: context.colors.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 50,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              final buttons = _buttons(context);
+              return LayoutBuilder(
+                builder: (context, size) {
+                  if (size.maxWidth < buttons.length * _buttonSize) {
+                    return ListView(scrollDirection: Axis.horizontal, children: buttons);
+                  }
+                  return Row(
+                    mainAxisAlignment: size.maxWidth < 520 ? MainAxisAlignment.spaceEvenly : MainAxisAlignment.center,
+                    children: buttons,
+                  );
                 },
-              ),
-            ),
+              );
+            },
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   List<Widget> _buttons(BuildContext context) {
     final c = context.colors, style = controller.getSelectionStyle().attributes;
     Widget button(IconData icon, String tooltip, bool on, VoidCallback onPressed) => SizedBox.square(
-          dimension: _buttonSize,
-          child: IconButton(
-            tooltip: tooltip,
-            isSelected: on,
-            icon: Icon(icon, size: 22),
-            style: IconButton.styleFrom(
-              foregroundColor: on ? c.accent : c.muted,
-              backgroundColor: on ? c.accentSoft : null,
-              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
-            ),
-            onPressed: onPressed,
-          ),
-        );
+      dimension: _buttonSize,
+      child: IconButton(
+        tooltip: tooltip,
+        isSelected: on,
+        icon: Icon(icon, size: 22),
+        style: IconButton.styleFrom(
+          foregroundColor: on ? c.accent : c.muted,
+          backgroundColor: on ? c.accentSoft : null,
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
+        ),
+        onPressed: onPressed,
+      ),
+    );
     Widget toggle(IconData icon, String tooltip, Attribute<dynamic> attribute) {
       final value = style[attribute.key]?.value;
-      // Any heading counts: the button removes it again.
       final on = attribute.key == Attribute.header.key ? value != null : value == attribute.value;
       return button(
-          icon, tooltip, on, () => controller.formatSelection(on ? Attribute.clone(attribute, null) : attribute));
+        icon,
+        tooltip,
+        on,
+        () => controller.formatSelection(on ? Attribute.clone(attribute, null) : attribute),
+      );
     }
 
     return [
@@ -83,7 +86,6 @@ class NoteToolbar extends StatelessWidget {
     final selection = controller.selection;
     var start = selection.start, length = selection.end - selection.start;
     String? address;
-    // With the cursor in a link, that whole link is what's edited.
     for (final at in [start, if (length == 0) start - 1]) {
       final leaf = at < 0 ? null : controller.queryNode(at);
       final link = leaf?.style.attributes[Attribute.link.key]?.value;
@@ -112,7 +114,6 @@ class NoteToolbar extends StatelessWidget {
 
 const _schemes = {'http', 'https', 'mailto', 'tel'};
 
-/// A link from what somebody typed (`example.com`), or null.
 String? linkFrom(String input) {
   final text = input.trim();
   if (text.isEmpty || text.contains(RegExp(r'\s'))) return null;
@@ -156,27 +157,33 @@ class _LinkFormState extends State<_LinkForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (!widget.text.contains('\n'))
-          Field('Text', child: TextField(controller: _text, textInputAction: TextInputAction.next)),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (!widget.text.contains('\n'))
         Field(
-          'Address',
-          child: TextField(
-            controller: _address,
-            autofocus: true,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            decoration: InputDecoration(hintText: 'https://', errorText: _problem, errorMaxLines: 3),
-            onSubmitted: (_) => _save(),
-          ),
+          'Text',
+          child: TextField(controller: _text, textInputAction: TextInputAction.next),
         ),
-        FilledButton(onPressed: _save, child: Text(widget.address == null ? 'Add link' : 'Save')),
-        if (widget.address != null) ...[
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => Navigator.pop(context, (text: widget.text, address: '')),
-            child: const Text('Remove link'),
-          ),
-        ],
-      ]);
+      Field(
+        'Address',
+        child: TextField(
+          controller: _address,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration: InputDecoration(hintText: 'https://', errorText: _problem, errorMaxLines: 3),
+          onSubmitted: (_) => _save(),
+        ),
+      ),
+      FilledButton(onPressed: _save, child: Text(widget.address == null ? 'Add link' : 'Save')),
+      if (widget.address != null) ...[
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => Navigator.pop(context, (text: widget.text, address: '')),
+          child: const Text('Remove link'),
+        ),
+      ],
+    ],
+  );
 }

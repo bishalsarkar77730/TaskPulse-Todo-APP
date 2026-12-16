@@ -2,15 +2,14 @@ package io.github.bishalsarkar77730.taskpulse
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
-/** The app on screen. Its engine is shared with background work: [EngineHost]. */
 class MainActivity : FlutterActivity() {
-    /** Set while this activity has the engine. */
     var work: WorkChannel? = null
 
     override fun provideFlutterEngine(context: Context): FlutterEngine = EngineHost.engineFor(this)
@@ -38,7 +37,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Its replacement comes at once and takes the engine over as it is.
         if (isChangingConfigurations) Handler(Looper.getMainLooper()).postDelayed({ EngineHost.leave(this) }, 2000)
         else EngineHost.leave(this)
     }
@@ -47,6 +45,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         WorkStore.init(this)
         WorkStore.visible = true
+        if (Build.VERSION.SDK_INT >= 26) WorkListener.instance?.refresh()
     }
 
     override fun onPause() {

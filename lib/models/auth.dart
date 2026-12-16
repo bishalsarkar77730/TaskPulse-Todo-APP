@@ -1,7 +1,3 @@
-/// Accounts on this phone and the signed-in session. The same account works on
-/// the desktop software through the user's own database (soft/SYNC.md).
-library;
-
 import '../core/crypto.dart';
 import 'database.dart';
 import 'merge.dart';
@@ -9,7 +5,6 @@ import 'remote.dart';
 import 'repository.dart';
 import 'sync.dart';
 
-/// Something the user can act on; [message] is shown as is.
 class AuthException implements Exception {
   const AuthException(this.message);
   final String message;
@@ -29,18 +24,13 @@ class AuthService {
   final OpenRemote _open;
   final _failures = <String, List<DateTime>>{};
 
-  // ── accounts ─────────────────────────────────────────────────────────
-
   Map<String, Json> get _all => {
-        for (final e in (_db.setting(_accounts) as Map? ?? const {}).entries) '${e.key}': Json.from(e.value as Map)
-      };
+    for (final e in (_db.setting(_accounts) as Map? ?? const {}).entries) '${e.key}': Json.from(e.value as Map),
+  };
 
-  /// The signed-in account, or null.
   Json? get account => _db.userId == null ? null : _all[_db.userId];
   String get name => '${account?['name'] ?? ''}';
   String get email => '${account?['email'] ?? ''}';
-
-  /// Whether anybody has used the app on this phone before.
   bool get hasAccounts => _all.isNotEmpty;
 
   Json? _find(String email) => _all.values.where((a) => a['email'] == email).firstOrNull;
@@ -50,9 +40,6 @@ class AuthService {
     _db.changed();
   }
 
-  // ── session ──────────────────────────────────────────────────────────
-
-  /// Continues the last session. False if somebody has to sign in.
   bool resume() {
     final account = _all[_db.setting(_current)];
     if (account == null) return false;
@@ -124,8 +111,6 @@ class AuthService {
     _start(account);
   }
 
-  /// Signs in to an account made on the computer (or a lost phone), using the
-  /// database it syncs to.
   Future<void> signInFromDatabase(String uri, String email, String password) async {
     email = email.trim().toLowerCase();
     _checkLimit(email);
@@ -144,8 +129,10 @@ class AuthService {
     await _checkPassword(email, password, found['pwd_hash']);
     final local = _find(email);
     if (local != null && local['user_id'] != found['user_id']) {
-      throw const AuthException('This phone already has its own account with that email. Sign in to it, then '
-          'connect the database in Settings to combine them.');
+      throw const AuthException(
+        'This phone already has its own account with that email. Sign in to it, then '
+        'connect the database in Settings to combine them.',
+      );
     }
     final account = {...?local, ..._sharedPart(found), 'mongodb_uri': uri.trim(), 'sync_enabled': true};
     await _save(account);
@@ -158,12 +145,12 @@ class AuthService {
     } on RemoteException catch (e) {
       throw AuthException(e.message);
     } catch (_) {
-      throw const AuthException('Couldn\'t connect to that database. Check the connection string and your internet. '
-          'In MongoDB Atlas, also check that Network Access allows your phone.');
+      throw const AuthException(
+        'Couldn\'t connect to that database. Check the connection string and your internet. '
+        'In MongoDB Atlas, also check that Network Access allows your phone.',
+      );
     }
   }
-
-  // ── changes ──────────────────────────────────────────────────────────
 
   Future<void> updateProfile({String? name, String? email, String? password}) async {
     final hash = password == null ? null : await hashPassword(password);
@@ -189,15 +176,13 @@ class AuthService {
     _start(account);
   }
 
-  /// Keeps the data on this phone and stops syncing.
   Future<void> disconnectDatabase() async {
+    _db.sync.forget();
     final account = this.account!..remove('mongodb_uri');
     await _save(account);
     _start(account);
   }
 
-  /// Combines this account with [uri] and syncs to it from now on. If the
-  /// database has an account with the same email, this phone joins it.
   Future<void> connectDatabase(String uri) async {
     uri = uri.trim();
     final remote = await _connect(uri);
@@ -206,7 +191,8 @@ class AuthService {
         final same = (await remote.find(accountsCollection, {'email': email})).firstOrNull?['user_id'];
         if (same != null) await _join('$same', remote);
       }
-      await _db.sync.syncWith(remote);
+      _db.sync.forget();
+      await _db.sync.syncWith(remote, uri: uri);
     } on AuthException {
       rethrow;
     } catch (_) {
@@ -224,14 +210,15 @@ class AuthService {
     final theirPasswords = await remote.find('passwords', {'user_id': id});
     final vault = _db.vault.get('vault');
     if (vault != null && theirVault.isNotEmpty) {
-      // A vault opens only with its own master password, so two can't mix.
       if (_db.passwords.all().isEmpty) {
         await _db.store.remove('vault', _db.uid, ['vault']);
       } else if (theirPasswords.isNotEmpty) {
-        throw const AuthException('Both this phone and the database have saved passwords with different master '
-            'passwords, so they can\'t be combined. Delete the saved passwords on one of them first.');
+        throw const AuthException(
+          'Both this phone and the database have saved passwords with different master '
+          'passwords, so they can\'t be combined. Delete the saved passwords on one of them first.',
+        );
       } else {
-        await _db.vault.save(vault); // newest, so ours is kept
+        await _db.vault.save(vault);
       }
     }
     final account = this.account!, old = _db.uid;
@@ -244,16 +231,14 @@ class AuthService {
   }
 
   static Json _sharedPart(Json account) => {
-        for (final k in _shared)
-          if (account[k] != null) k: account[k]
-      };
+    for (final k in _shared)
+      if (account[k] != null) k: account[k],
+  };
 
-  /// Same account on both sides; the copy changed last wins.
-  Future<void> syncAccount(Remote remote) async {
+  Future<void> syncAccount(Remote remote, Json? theirs) async {
     final mine = account;
     if (mine == null) return;
     final where = {'user_id': mine['user_id']};
-    final theirs = (await remote.find(accountsCollection, where)).firstOrNull;
     if (theirs != null && stamp(theirs).compareTo(stamp(mine)) > 0) {
       await _save({...mine, ..._sharedPart(theirs)});
     } else if (theirs == null || !sameJson(_sharedPart(theirs), _sharedPart(mine))) {
@@ -261,8 +246,6 @@ class AuthService {
     }
   }
 
-  /// Erases the account and all its data from this phone, and from the user's
-  /// database if [everywhere].
   Future<void> deleteAccount(String password, {required bool everywhere}) async {
     final account = this.account!, id = _db.uid;
     _checkLimit('delete:$id');
@@ -270,7 +253,7 @@ class AuthService {
     final uri = account['mongodb_uri'] as String?;
     if (everywhere && uri != null) {
       final remote = await _connect(uri);
-      _db.sync.configure(null); // or a waiting change could bring records back
+      _db.sync.configure(null);
       try {
         for (final repo in _db.repositories) {
           await remote.deleteMany(repo.name, {'user_id': id});
@@ -278,14 +261,19 @@ class AuthService {
         await remote.deleteMany(deletedCollection, {'user_id': id});
         await remote.deleteMany(accountsCollection, {'user_id': id});
       } catch (_) {
+        _db.sync.forget();
         _start(account);
-        throw const AuthException('Your database stopped responding part-way. Nothing on this phone was deleted. '
-            'Try again to finish.');
+        throw const AuthException(
+          'Your database stopped responding part-way. Nothing on this phone was deleted. '
+          'Try again to finish.',
+        );
       } finally {
         await remote.close();
       }
     }
-    _db.sync.configure(null);
+    _db.sync
+      ..configure(null)
+      ..forget();
     _db.userId = null;
     await _db.store.setSetting(_accounts, _all..remove(id));
     await _db.store.setSetting(_current, null);

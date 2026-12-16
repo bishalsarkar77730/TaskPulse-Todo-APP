@@ -9,12 +9,7 @@ import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint
 import io.flutter.plugin.common.MethodChannel
 
-/**
- * The process's only Flutter engine, shared by the app on screen and
- * [SyncWorker]. It runs the normal `main()`; the other side is
- * lib/services/app_host.dart. Main thread only.
- */
-@SuppressLint("StaticFieldLeak") // the application's context
+@SuppressLint("StaticFieldLeak")
 object EngineHost {
     private const val ID = "taskpulse"
     private const val CLOSE_WITHIN = 15_000L
@@ -25,12 +20,10 @@ object EngineHost {
     private var channel: MethodChannel? = null
     private var channels: AppChannels? = null
 
-    /** Calls made before Dart listens. Null once it does. */
     private var queue: MutableList<() -> Unit>? = null
     private var screen: MainActivity? = null
     private val giveUp = Runnable { act(use.closed()) }
 
-    /** The app comes on screen. Its channels belong to it from [attach] on. */
     fun engineFor(activity: MainActivity): FlutterEngine {
         join(activity, activity, background = false)
         return engine!!
@@ -42,7 +35,6 @@ object EngineHost {
         call("screen", true)
     }
 
-    /** When an activity replaces another, the old one leaves after the new came. */
     fun detach(activity: MainActivity) {
         if (screen !== activity) return
         screen = null
@@ -58,7 +50,7 @@ object EngineHost {
 
     private fun start(context: Context, background: Boolean) {
         val app = context.applicationContext
-        val started = FlutterEngine(app) // also registers the plugins
+        val started = FlutterEngine(app)
         engine = started
         queue = mutableListOf()
         val messenger = started.dartExecutor.binaryMessenger
@@ -77,7 +69,6 @@ object EngineHost {
         started.dartExecutor.executeDartEntrypoint(DartEntrypoint.createDefault(), if (background) listOf("background") else null)
     }
 
-    /** Null is passed to [answer] if the call failed. */
     fun call(method: String, argument: Any? = null, answer: (Any?) -> Unit = {}) {
         val target = channel ?: return answer(null)
         val send = {
@@ -114,7 +105,6 @@ object EngineHost {
                 channel = null
                 channels = null
                 queue = null
-                // Not from inside one of its own answers.
                 main.post { old?.destroy() }
             }
         }

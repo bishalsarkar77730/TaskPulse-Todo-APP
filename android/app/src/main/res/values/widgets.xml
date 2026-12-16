@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app's palette (lib/core/theme.dart), for the home screen widgets. -->
 <resources>
     <color name="widget_surface">#FFFFFF</color>
     <color name="widget_raised">#F1EFEB</color>

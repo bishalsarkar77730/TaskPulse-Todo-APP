@@ -16,9 +16,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// The home screen widgets. Colours come from resources, so that light and dark
-// follow the phone.
-
 private const val FIXED = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
 private fun open(context: Context, action: String? = null): PendingIntent =
@@ -30,7 +27,6 @@ private fun tell(context: Context, widget: Class<*>, action: String): PendingInt
 private fun idsOf(context: Context, widget: Class<*>): IntArray =
     AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, widget)) ?: IntArray(0)
 
-/** Today's tasks, or only how many are done. */
 class TodayWidget : AppWidgetProvider() {
     companion object {
         private const val REFRESH = "refresh"
@@ -45,13 +41,12 @@ class TodayWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             val today = WidgetStore.today(context)
             for (id in ids) {
-                // The height a launcher promises in portrait; small ones get no list.
                 val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
                 val small = height in 1 until 120
                 val countOnly = WidgetStore.countOnly(context, id)
                 manager.updateAppWidget(id, views(context, id, today, small, countOnly))
             }
-            @Suppress("DEPRECATION") // its replacement needs Android 12
+            @Suppress("DEPRECATION")
             manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_tasks)
             atMidnight(context)
         }
@@ -77,10 +72,9 @@ class TodayWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_refresh, tell(context, TodayWidget::class.java, REFRESH))
             if (!small && !countOnly) {
                 val list = Intent(context, WidgetTasks::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                list.data = Uri.parse(list.toUri(Intent.URI_INTENT_SCHEME)) // or all widgets would share one
+                list.data = Uri.parse(list.toUri(Intent.URI_INTENT_SCHEME))
                 @Suppress("DEPRECATION")
                 views.setRemoteAdapter(R.id.widget_tasks, list)
-                // Each row fills in its task, so this one has to be mutable.
                 val mutable = if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 views.setPendingIntentTemplate(
                     R.id.widget_tasks,
@@ -90,7 +84,6 @@ class TodayWidget : AppWidgetProvider() {
             return views
         }
 
-        /** Not before the phone is used again: nobody looks while it sleeps. */
         private fun atMidnight(context: Context) {
             val at = nextDay(System.currentTimeMillis(), ZoneId.systemDefault())
             context.getSystemService(AlarmManager::class.java)
@@ -113,7 +106,6 @@ class TodayWidget : AppWidgetProvider() {
     override fun onDeleted(context: Context, ids: IntArray) = ids.forEach { WidgetStore.forget(context, it) }
 }
 
-/** Buttons that open a form straight away. */
 class QuickAddWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val views = RemoteViews(context.packageName, R.layout.widget_quick_add)
@@ -124,12 +116,10 @@ class QuickAddWidget : AppWidgetProvider() {
     }
 }
 
-/** Turns the last used mode on and off. */
 class WorkWidget : AppWidgetProvider() {
     companion object {
         private const val TOGGLE = "toggle"
 
-        /** [WorkStore] calls this at every change. Says until when, as a countdown would go stale. */
         fun refresh(context: Context) {
             val ids = idsOf(context, WorkWidget::class.java)
             if (ids.isNotEmpty()) AppWidgetManager.getInstance(context).updateAppWidget(ids, views(context))
@@ -147,12 +137,12 @@ class WorkWidget : AppWidgetProvider() {
                 val phase = active.phase(now)
                 name = active.mode.name
                 status = if (phase.resting) "Break until ${WorkStore.time(phase.until)}" else "Until ${WorkStore.time(active.end)}"
+                tap = PendingIntent.getActivity(context, 13, EndActivity.intent(context), FIXED)
             } else {
                 name = last?.name ?: "Work mode"
                 if (last != null && WorkChannel.isReady(context, last) && endFor(last, now, WorkStore.zone) != null) {
                     status = "Off"
                 } else {
-                    // Android lets a tap open the app only directly, not through a broadcast.
                     status = "Set up in TaskPulse"
                     tap = open(context, "work_mode")
                 }
@@ -173,8 +163,7 @@ class WorkWidget : AppWidgetProvider() {
         WorkStore.init(context)
         if (intent.action != TOGGLE) return super.onReceive(context, intent)
         val last = WorkStore.rules.modes.find { it.id == WorkStore.lastMode }
-        if (WorkStore.active() != null) WorkStore.stop()
-        else if (last != null && WorkChannel.isReady(context, last)) WorkStore.start(last.id)
+        if (WorkStore.active() == null && last != null && WorkChannel.isReady(context, last)) WorkStore.start(last.id)
         refresh(context)
     }
 

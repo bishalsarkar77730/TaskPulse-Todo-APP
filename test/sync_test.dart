@@ -61,7 +61,7 @@ void main() {
   test('a cut connection is opened again', () async {
     final a = await phone();
     await a.sync.syncNow();
-    server.offline = true; // the old connection fails...
+    server.offline = true;
     Future<void>.delayed(Duration.zero, () => server.offline = false);
     await a.notes.save({'id': 'n', 'title': 'x'});
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -106,8 +106,10 @@ void main() {
   });
 
   test('connection strings', () {
-    expect(withDatabase('mongodb+srv://u:p@c.x.mongodb.net/?appName=C'),
-        'mongodb+srv://u:p@c.x.mongodb.net/todo_app?appName=C&authSource=admin');
+    expect(
+      withDatabase('mongodb+srv://u:p@c.x.mongodb.net/?appName=C'),
+      'mongodb+srv://u:p@c.x.mongodb.net/todo_app?appName=C&authSource=admin',
+    );
     expect(withDatabase(' mongodb://u:p@a:1,b:2/mydb '), 'mongodb://u:p@a:1,b:2/todo_app?authSource=mydb');
     expect(withDatabase('mongodb://h/?authSource=x'), 'mongodb://h/todo_app?authSource=x');
     expect(withDatabase('mongodb://localhost'), 'mongodb://localhost/todo_app');

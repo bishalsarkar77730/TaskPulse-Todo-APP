@@ -15,7 +15,6 @@ private const val MAIL = "com.mail"
 private val kolkata = ZoneId.of("Asia/Kolkata")
 private val berlin = ZoneId.of("Europe/Berlin")
 
-/** 2026-12-16 is a Wednesday. */
 private fun at(time: String, zone: ZoneId = kolkata) =
     LocalDateTime.parse(if ('T' in time) time else "2026-12-16T$time").atZone(zone).toInstant().toEpochMilli()
 
@@ -33,8 +32,6 @@ class WorkRulesTest {
         Notice(CHAT, group = group, title = title, messages = listOf(Message(sender, text)))
 
     private fun with(change: Mode.() -> Mode) = on.copy(modes = listOf(work.change()))
-
-    // ── which apps and when ──────────────────────────────────────────────
 
     @Test fun `holds selected apps until the end, others not`() {
         assertEquals(at("15:30"), held(from("Ravi")))
@@ -54,13 +51,11 @@ class WorkRulesTest {
         assertNull(held(Notice(CHAT, call = true)))
     }
 
-    // ── people ───────────────────────────────────────────────────────────
-
     @Test fun `lets chosen people through`() {
         assertNull(held(from("Asha Roy")))
         assertNull(held(from("  asha\u00A0 ROY \uD83C\uDF38")))
         assertNotNull(held(from("Asha")))
-        assertNotNull(held(from("~Asha Roy"))) // a stranger who calls themselves that
+        assertNotNull(held(from("~Asha Roy")))
     }
 
     @Test fun `without messages the title counts`() {
@@ -86,11 +81,9 @@ class WorkRulesTest {
         assertEquals("हिन्दी", plainName("हिन्दी"))
         assertEquals("asha (2nd floor)", titleNames("Asha (2nd floor)").single())
         assertTrue("asha" in titleNames("Asha (12)"))
-        assertEquals("\uD83C\uDF38", plainName("\uD83C\uDF38")) // nothing else to compare
+        assertEquals("\uD83C\uDF38", plainName("\uD83C\uDF38"))
         assertFalse(plainName("\uD83C\uDF38") == plainName("\uD83C\uDF3A"))
     }
-
-    // ── urgent ───────────────────────────────────────────────────────────
 
     @Test fun `urgent words match whole words only`() {
         val urgent = with { copy(urgentWords = listOf("Urgent", "call me", "জরুরি")) }
@@ -107,7 +100,7 @@ class WorkRulesTest {
     @Test fun `the third message within five minutes is repeated`() {
         val repeats = Repeats()
         assertFalse(repeats.add("ravi", listOf(now)))
-        assertFalse(repeats.add("ravi", listOf(now, now + MINUTE))) // the first one again
+        assertFalse(repeats.add("ravi", listOf(now, now + MINUTE)))
         assertFalse(repeats.add("mina", listOf(now + MINUTE)))
         assertTrue(repeats.add("ravi", listOf(now + 4 * MINUTE)))
         assertFalse(repeats.add("ravi", listOf(now + 30 * MINUTE)))
@@ -117,8 +110,6 @@ class WorkRulesTest {
         assertNotNull(held(notice))
         assertNull(held(notice, with { copy(repeated = true) }))
     }
-
-    // ── calls ────────────────────────────────────────────────────────────
 
     private val same = { a: String, b: String -> a.filter(Char::isDigit).takeLast(10) == b.filter(Char::isDigit).takeLast(10) }
     private fun silenced(number: String?, rules: Rules, emergency: Boolean = false, before: Boolean = false, t: Long = now) =
@@ -147,21 +138,46 @@ class WorkRulesTest {
         assertFalse(silenced("0330001111", with { copy(quietCalls = true, repeated = true) }, before = true))
     }
 
-    // ── paused apps ──────────────────────────────────────────────────────
+    @Test fun `what ending now would mean, and only what is so`() {
+        val plain = Active(Mode("work", "Work"), at("14:30"), at("15:30"), false)
+        assertEquals(listOf("25 min of focus done, 35 min to go."), stakes(plain, at("14:55"), 1, emptyList()))
+        assertEquals(
+            listOf("25 min of focus done, 35 min to go.", "Working on: Write", "It would end your run of 4 finished sessions.", "Maps and Video would open again."),
+            stakes(plain.copy(task = mapOf("text" to "Write")), at("14:55"), 4, listOf("Video", "Maps")),
+        )
+        assertEquals("A, B and 2 more apps would open again.", stakes(plain, at("14:55"), 0, listOf("D", "C", "B", "A")).last())
+        assertEquals("A would open again.", stakes(plain, at("14:55"), 0, listOf("A")).last())
+    }
+
+    @Test fun `breaks don't count as focus, and in one the apps are open anyway`() {
+        val breaks = Active(Mode("work", "Work", breaks = true), at("14:30"), at("15:30"), false)
+        assertEquals(listOf("25 min of focus done, 25 min to go."), stakes(breaks, at("14:57"), 0, listOf("A")))
+    }
+
+    @Test fun `a mistake is undone at once, and the last moments count as finished`() {
+        val active = Active(Mode("work", "Work"), now, now + 60 * MINUTE, false)
+        assertTrue(endsAtOnce(active, now + MINUTE - 1))
+        assertFalse(endsAtOnce(active, now + MINUTE))
+        assertTrue(isEarly(active.end, active.end - MINUTE))
+        assertFalse(isEarly(active.end, active.end - 20_000))
+        assertEquals(0.25f, active.share(now + 15 * MINUTE))
+    }
+
+    @Test fun `the countdown ends with the time`() {
+        assertEquals("1:05:09", countdown(3_909_000))
+        assertEquals("0:00:01", countdown(1))
+        assertEquals("0:00:00", countdown(-5))
+    }
 
     @Test fun `pauses the silenced apps, or the chosen ones`() {
-        fun paused(app: String, rules: Rules, allowed: Long = 0) = pausedUntil(rules, now, kolkata, app, setOf("com.phone"), allowed)
+        fun paused(app: String, rules: Rules) = pausedUntil(rules, now, kolkata, app, setOf("com.phone"))
         assertNull(paused(CHAT, on))
         assertEquals(at("15:30"), paused(CHAT, with { copy(blocks = true) }))
         val other = with { copy(blocks = true, blockApps = setOf("com.video", "com.phone")) }
         assertNull(paused(CHAT, other))
         assertNotNull(paused("com.video", other))
-        assertNull(paused("com.phone", other)) // never
-        assertNull(paused("com.video", other, allowed = now + 1)) // "Open anyway"
-        assertNotNull(paused("com.video", other, allowed = now))
+        assertNull(paused("com.phone", other))
     }
-
-    // ── schedules ────────────────────────────────────────────────────────
 
     private val office = Schedule(setOf(0, 1, 2, 3, 4), minutes(9), minutes(17))
     private val planned = Rules(listOf(work.copy(schedules = listOf(office))))
@@ -172,27 +188,24 @@ class WorkRulesTest {
         assertTrue(active.scheduled)
         assertEquals(at("17:00"), active.end)
         assertNull(activeAt(planned, at("17:00"), kolkata))
-        assertNull(activeAt(planned, at("2026-12-19T10:00"), kolkata)) // Saturday
+        assertNull(activeAt(planned, at("2026-12-19T10:00"), kolkata))
     }
 
     @Test fun `a window may cross midnight`() {
         val rules = Rules(listOf(work.copy(schedules = listOf(Schedule(setOf(4), minutes(22), minutes(7))))))
-        assertNotNull(activeAt(rules, at("2026-12-18T23:00"), kolkata)) // Friday
+        assertNotNull(activeAt(rules, at("2026-12-18T23:00"), kolkata))
         assertEquals(at("2026-12-19T07:00"), activeAt(rules, at("2026-12-19T06:59"), kolkata)?.end)
-        assertNull(activeAt(rules, at("2026-12-18T06:00"), kolkata)) // Thursday's night isn't chosen
+        assertNull(activeAt(rules, at("2026-12-18T06:00"), kolkata))
         assertNull(activeAt(rules, at("2026-12-19T23:00"), kolkata))
     }
 
     @Test fun `follows the clock when it changes`() {
         val rules = Rules(listOf(work.copy(schedules = listOf(Schedule(everyDay, minutes(22), minutes(7))))))
-        // The night of 28 to 29 March 2026 is an hour shorter in Berlin.
         val active = activeAt(rules, at("2026-03-29T04:00", berlin), berlin)!!
         assertEquals(at("2026-03-29T07:00", berlin), active.end)
         assertEquals(8 * 60 * MINUTE, active.end - active.start)
-        // A window that begins in the missing hour.
         val gap = Rules(listOf(work.copy(schedules = listOf(Schedule(everyDay, minutes(2, 30), minutes(5))))))
         assertNotNull(activeAt(gap, at("2026-03-29T04:00", berlin), berlin))
-        // In another time zone the same moment may be outside.
         assertNotNull(activeAt(planned, at("09:30"), kolkata))
         assertNull(activeAt(planned, at("09:30"), berlin))
     }
@@ -227,15 +240,13 @@ class WorkRulesTest {
         assertNull(endFor(work.copy(until = minutes(14)), now, kolkata))
     }
 
-    // ── breaks ───────────────────────────────────────────────────────────
-
     private val withBreaks = Rules(listOf(work.copy(breaks = true)), Session("work", at("14:00"), at("15:40")))
 
     @Test fun `holds until the next break, and nothing during it`() {
         assertEquals(at("14:25"), held(from("Ravi"), withBreaks, at("14:10")))
         assertNull(held(from("Ravi"), withBreaks, at("14:25")))
         assertEquals(at("14:55"), held(from("Ravi"), withBreaks, at("14:30")))
-        assertEquals(at("15:40"), held(from("Ravi"), withBreaks, at("15:35"))) // the end comes first
+        assertEquals(at("15:40"), held(from("Ravi"), withBreaks, at("15:35")))
         val all = withBreaks.copy(modes = listOf(work.copy(breaks = true, quietCalls = true, blocks = true)))
         assertFalse(silenced("1", all, t = at("14:27")))
         assertNull(pausedUntil(all, at("14:27"), kolkata, CHAT, emptySet()))
@@ -259,11 +270,9 @@ class WorkRulesTest {
             assertEquals(Phase(true, at("14:35")), it.phase(at("14:31")))
             assertEquals(25 * MINUTE, it.worked(at("14:31")))
         }
-        val old = withBreaks.copy(cycle = Cycle(at("09:00"), at("09:10"), 0)) // of an earlier block
+        val old = withBreaks.copy(cycle = Cycle(at("09:00"), at("09:10"), 0))
         assertEquals(at("14:25"), activeAt(old, at("14:10"), kolkata)!!.phase(at("14:10")).until)
     }
-
-    // ── the record ───────────────────────────────────────────────────────
 
     @Test fun `records blocks nobody was looking at`() {
         val (done, run) = settle(planned, null, at("2026-12-14T08:00"), at("10:00"), kolkata)
@@ -296,8 +305,6 @@ class WorkRulesTest {
         assertEquals(1, done.size)
         assertNull(run)
     }
-
-    // ── stored form ──────────────────────────────────────────────────────
 
     @Test fun `modes survive being stored`() {
         val full = Mode(

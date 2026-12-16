@@ -1,8 +1,6 @@
-/// Bills and savings: what goes out regularly, with a status for each month.
-library;
-
 import 'package:flutter/material.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
 import '../../core/format.dart';
 import '../../models/merge.dart';
@@ -17,26 +15,44 @@ class PlansTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bills = byName(fin.bills(), 'where'), savings = byName(fin.savings(), 'title');
-    final billRows = fin.billStatusesIn(month), savingRows = fin.savingStatusesIn(month);
-    final costs = [for (final b in bills) FinanceController.billCost(b, month)];
-    final due = costs.fold(0.0, (sum, cost) => sum + cost);
+    final (bills, savings, billRows, savingRows) = fin.db.cached(
+      ('plans', month),
+      () => (
+        byName(fin.bills(), 'where'),
+        byName(fin.savings(), 'title'),
+        fin.billStatusesIn(month),
+        fin.savingStatusesIn(month),
+      ),
+    );
+    final due = bills.fold(0.0, (sum, b) => sum + FinanceController.billCost(b, month));
     final toSave = savings.fold(0.0, (sum, s) => sum + toDouble(s['amount']));
-    return PageBody(key: const PageStorageKey('plans'), children: [
-      MoneySection('Fixed bills', total: bills.isEmpty ? null : '${money(due)} this month'),
-      RowsOr('No bills yet. Add rent, utilities and other regular payments.', [
-        for (final (i, bill) in bills.indexed)
-          _bill(context, bill, costs[i], FinanceController.statusIn(billRows, bill['id'])),
-      ]),
-      MoneySection('Savings and SIPs',
-          action: SectionAction('Add saving', onPressed: () => showSavingForm(context, fin, month))),
-      RowsOr('No savings yet. Add SIPs, deposits and other money you set aside each month.', [
-        for (final s in savings) _saving(context, s, FinanceController.statusIn(savingRows, s['id'])),
-      ]),
-      if (savings.isNotEmpty) Note('${money(toSave)} a month.'),
-      const Note('Paid takes the amount off the account and adds it to the month\'s expenses. '
-          'Changing it back reverses both.'),
-    ]);
+    return PageBody(
+      key: const PageStorageKey('plans'),
+      children: [
+        MoneySection('Fixed bills', total: bills.isEmpty ? null : '${money(due)} this month'),
+        rowsOr(
+          context,
+          'No bills yet. Add rent, utilities and other regular payments.',
+          bills,
+          (b) => _bill(context, b, FinanceController.billCost(b, month), FinanceController.statusIn(billRows, b['id'])),
+        ),
+        MoneySection(
+          'Savings and SIPs',
+          action: SectionAction('Add saving', onPressed: () => showSavingForm(context, fin, month)),
+        ),
+        rowsOr(
+          context,
+          'No savings yet. Add SIPs, deposits and other money you set aside each month.',
+          savings,
+          (s) => _saving(context, s, FinanceController.statusIn(savingRows, s['id'])),
+        ),
+        if (savings.isNotEmpty) Note('${money(toSave)} a month.'),
+        const Note(
+          'Paid takes the amount off the account and adds it to the month\'s expenses. '
+          'Changing it back reverses both.',
+        ),
+      ],
+    );
   }
 
   Widget _bill(BuildContext context, Json bill, double cost, String status) {
@@ -51,8 +67,7 @@ class PlansTab extends StatelessWidget {
       ].join(' · '),
       amount: money(bill['amount']),
       actions: [
-        StatusMenu(
-            status: status, options: billStatuses, onChanged: (status) => fin.setBillStatus(id, month, status)),
+        StatusMenu(status: status, options: billStatuses, onChanged: (status) => fin.setBillStatus(id, month, status)),
       ],
       onTap: () => showBillForm(context, fin, month, bill: bill),
     );
@@ -66,7 +81,10 @@ class PlansTab extends StatelessWidget {
       amount: money(saving['amount']),
       actions: [
         StatusMenu(
-            status: status, options: savingStatuses, onChanged: (status) => fin.setSavingStatus(id, month, status)),
+          status: status,
+          options: savingStatuses,
+          onChanged: (status) => fin.setSavingStatus(id, month, status),
+        ),
       ],
       onTap: () => showSavingForm(context, fin, month, saving: saving),
     );
@@ -74,11 +92,13 @@ class PlansTab extends StatelessWidget {
 }
 
 Future<void> _delete(BuildContext context, Object? name, VoidCallback delete) async {
-  if (await confirm(context,
-      title: 'Delete $name?',
-      message: 'Every month it was marked paid is refunded to its account and removed from expenses.',
-      action: 'Delete',
-      destructive: true)) {
+  if (await confirm(
+    context,
+    title: 'Delete $name?',
+    message: 'Every month it was marked paid is refunded to its account and removed from expenses.',
+    action: 'Delete',
+    destructive: true,
+  )) {
     delete();
   }
 }
@@ -93,15 +113,34 @@ void showBillForm(BuildContext context, FinanceController fin, String month, {Js
       TextItem('where', 'Name', bill?['where'], hint: 'Rent, phone, internet'),
       AmountItem('amount', 'Amount', bill?['amount']),
       AccountItem('source', 'Paid from', bill?['source'] ?? fin.defaultAccount(), fin.accountChoices()),
-      ChoiceItem('tenure', 'Repeats', bill?['tenure'] ?? tenures.first, tenures,
-          labelOf: (tenure) => tenure == 'Cyclic' ? 'Every few days' : tenure),
-      NumberItem('cycle', 'Every (days)', bill?['tenure'] == 'Cyclic' ? bill!['cycle'] : 30,
-          least: 1, help: 'Counted from the last paid date.', visible: cyclic),
+      ChoiceItem(
+        'tenure',
+        'Repeats',
+        bill?['tenure'] ?? tenures.first,
+        tenures,
+        labelOf: (tenure) => tenure == 'Cyclic' ? 'Every few days' : tenure,
+      ),
+      NumberItem(
+        'cycle',
+        'Every (days)',
+        bill?['tenure'] == 'Cyclic' ? bill!['cycle'] : 30,
+        least: 1,
+        help: 'Counted from the last paid date.',
+        visible: cyclic,
+      ),
       DateItem('last_paid', 'Last paid', lastPaid.isEmpty ? dateKey(fin.clock()) : lastPaid, visible: cyclic),
     ],
     validate: (v) => v['where'] == '' ? 'Give the bill a name.' : null,
-    onSave: (v) => fin.saveBill(month, v['where'], v['amount'], v['source'],
-        tenure: v['tenure'], cycle: cyclic(v) ? v['cycle'] : 1, lastPaid: v['last_paid'], id: id),
+    onSave: (v) => fin.saveBill(
+      month,
+      v['where'],
+      v['amount'],
+      v['source'],
+      tenure: v['tenure'],
+      cycle: cyclic(v) ? v['cycle'] : 1,
+      lastPaid: v['last_paid'],
+      id: id,
+    ),
     deleteLabel: 'Delete bill',
     onDelete: id == null ? null : () => _delete(context, bill!['where'], () => fin.deleteBill(id)),
   );
@@ -109,7 +148,7 @@ void showBillForm(BuildContext context, FinanceController fin, String month, {Js
 
 void showSavingForm(BuildContext context, FinanceController fin, String month, {Json? saving}) {
   final id = saving?['id'] as String?;
-  final status = fin.savingStatusesIn(month)[id]?['status'] ?? saving?['status'] ?? pending;
+  final status = fin.savingStatusesIn(month)[id]?['status'] ?? pending;
   showMoneyForm(
     context,
     title: saving == null ? 'Add saving' : 'Edit saving',

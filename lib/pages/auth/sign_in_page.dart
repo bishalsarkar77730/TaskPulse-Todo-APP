@@ -1,7 +1,3 @@
-/// Shown while nobody is signed in: sign in, create an account, or bring one
-/// from the computer through the user's own database.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -75,7 +71,7 @@ class _SignInPageState extends State<SignInPage> {
         _Mode.database => auth.signInFromDatabase(_uri.text, _email.text, _password.text),
         _ => auth.signIn(_email.text, _password.text),
       };
-      TextInput.finishAutofillContext(); // lets the phone offer to save the password
+      TextInput.finishAutofillContext();
     } catch (error) {
       if (mounted) setState(() => _problem = problemText(error));
     } finally {
@@ -85,29 +81,27 @@ class _SignInPageState extends State<SignInPage> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: _mode == _home && !_busy,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !_busy) _go(_home);
-        },
-        child: Scaffold(
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, size) => SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+    canPop: _mode == _home && !_busy,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && !_busy) _go(_home);
+    },
+    child: Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, size) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: (size.maxHeight - 64).clamp(0, double.infinity)),
+              child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: (size.maxHeight - 64).clamp(0, double.infinity)),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: AutofillGroup(
-                        key: ValueKey(_mode),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: _mode == _Mode.welcome ? _welcome() : _form(),
-                        ),
-                      ),
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: AutofillGroup(
+                    key: ValueKey(_mode),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: _mode == _Mode.welcome ? _welcome() : _form(),
                     ),
                   ),
                 ),
@@ -115,46 +109,55 @@ class _SignInPageState extends State<SignInPage> {
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _intro(String text) => Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 24),
-        child: Text(text, style: context.text.bodyLarge?.copyWith(color: context.colors.muted)),
-      );
+    padding: const EdgeInsets.only(top: 6, bottom: 24),
+    child: Text(text, style: context.text.bodyLarge?.copyWith(color: context.colors.muted)),
+  );
 
   List<Widget> _welcome() => [
-        Text('TaskPulse', style: context.text.headlineSmall),
-        _intro('Tasks, notes, money, reminders and passwords in one place. Free, and your data stays yours.'),
-        RowGroup(children: [
-          _choice(Icons.computer, 'I already use TaskPulse on my computer',
-              'Bring your account and everything in it to this phone.', _Mode.database),
-          _choice(Icons.person_add_alt, 'I\'m new here',
-              'Create an account. It stays on this phone until you connect a database.', _Mode.register),
-        ]),
-      ];
+    Text('TaskPulse', style: context.text.headlineSmall),
+    _intro('Tasks, notes, money, reminders and passwords in one place. Free, and your data stays yours.'),
+    RowGroup(
+      children: [
+        _choice(
+          Icons.computer,
+          'I already use TaskPulse on my computer',
+          'Bring your account and everything in it to this phone.',
+          _Mode.database,
+        ),
+        _choice(
+          Icons.person_add_alt,
+          'I\'m new here',
+          'Create an account. It stays on this phone until you connect a database.',
+          _Mode.register,
+        ),
+      ],
+    ),
+  ];
 
   Widget _choice(IconData icon, String title, String detail, _Mode mode) => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Icon(icon),
-        title: Text(title, style: context.text.titleMedium),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(detail, style: TextStyle(color: context.colors.muted)),
-        ),
-        onTap: () => _go(mode),
-      );
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    leading: Icon(icon),
+    title: Text(title, style: context.text.titleMedium),
+    subtitle: Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(detail, style: TextStyle(color: context.colors.muted)),
+    ),
+    onTap: () => _go(mode),
+  );
 
   List<Widget> _form() {
     final registering = _mode == _Mode.register, fromDatabase = _mode == _Mode.database;
     return [
-      Text(
-        switch (_mode) {
-          _Mode.register => 'Create an account',
-          _Mode.database => 'Use your computer\'s account',
-          _ => 'Sign in',
-        },
-        style: context.text.headlineSmall,
-      ),
+      Text(switch (_mode) {
+        _Mode.register => 'Create an account',
+        _Mode.database => 'Use your computer\'s account',
+        _ => 'Sign in',
+      }, style: context.text.headlineSmall),
       _intro(switch (_mode) {
         _Mode.register => 'It stays on this phone until you connect a database in Settings.',
         _Mode.database => 'Both devices share your data through a database you own.',
@@ -167,52 +170,62 @@ class _SignInPageState extends State<SignInPage> {
           'Enter the same connection string here, with the email and password you use on the computer.',
         ]),
         const SizedBox(height: 24),
-        Field('Database connection string',
-            child: SecretField(
-              controller: _uri,
-              enabled: !_busy,
-              what: 'connection string',
-              hint: 'mongodb+srv://…',
-              pasteable: true,
-              textInputAction: TextInputAction.next,
-              onChanged: _clearProblem,
-            )),
+        Field(
+          'Database connection string',
+          child: SecretField(
+            controller: _uri,
+            enabled: !_busy,
+            what: 'connection string',
+            hint: 'mongodb+srv://…',
+            pasteable: true,
+            textInputAction: TextInputAction.next,
+            onChanged: _clearProblem,
+          ),
+        ),
       ],
       if (registering)
-        Field('Name',
-            child: TextField(
-              controller: _name,
-              enabled: !_busy,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.name],
-              onChanged: _clearProblem,
-            )),
-      Field('Email',
+        Field(
+          'Name',
           child: TextField(
-            controller: _email,
+            controller: _name,
             enabled: !_busy,
-            keyboardType: TextInputType.emailAddress,
+            textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
-            autocorrect: false,
-            autofillHints: const [AutofillHints.username, AutofillHints.email],
+            autofillHints: const [AutofillHints.name],
             onChanged: _clearProblem,
-          )),
-      Field('Password',
-          child: SecretField(
-            controller: _password,
-            enabled: !_busy,
-            hint: registering ? 'At least 8 characters' : null,
-            textInputAction: TextInputAction.done,
-            autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password],
-            onChanged: _clearProblem,
-            onSubmitted: (_) => _submit(),
-          )),
+          ),
+        ),
+      Field(
+        'Email',
+        child: TextField(
+          controller: _email,
+          enabled: !_busy,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          autocorrect: false,
+          autofillHints: const [AutofillHints.username, AutofillHints.email],
+          onChanged: _clearProblem,
+        ),
+      ),
+      Field(
+        'Password',
+        child: SecretField(
+          controller: _password,
+          enabled: !_busy,
+          hint: registering ? 'At least 8 characters' : null,
+          textInputAction: TextInputAction.done,
+          autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password],
+          onChanged: _clearProblem,
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
       if (registering)
         Padding(
           padding: const EdgeInsets.only(bottom: 14),
-          child: Text('There is no way to reset a forgotten password, so keep it somewhere safe.',
-              style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+          child: Text(
+            'There is no way to reset a forgotten password, so keep it somewhere safe.',
+            style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+          ),
         ),
       FormProblem(_problem),
       SubmitButton(
@@ -230,11 +243,11 @@ class _SignInPageState extends State<SignInPage> {
   }
 
   Widget _link(String text, _Mode mode) => Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(
-          onPressed: _busy ? null : () => _go(mode),
-          style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 4)),
-          child: Text(text),
-        ),
-      );
+    alignment: Alignment.centerLeft,
+    child: TextButton(
+      onPressed: _busy ? null : () => _go(mode),
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 4)),
+      child: Text(text),
+    ),
+  );
 }

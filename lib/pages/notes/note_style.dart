@@ -1,9 +1,5 @@
-/// How notes look on the phone, in the editor and in the reader.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-// The parser the HTML widget uses too.
 import 'package:html/parser.dart' as html;
 
 import '../../controllers/note_html.dart';
@@ -14,7 +10,12 @@ DefaultStyles noteStyles(BuildContext context) {
   final base = context.text.bodyLarge!.copyWith(fontSize: 16, height: 1.45);
   final em = MediaQuery.textScalerOf(context).scale(16);
   DefaultTextBlockStyle block(TextStyle style, {double above = 0}) => DefaultTextBlockStyle(
-      style, const HorizontalSpacing(0, 0), VerticalSpacing(above, 0), const VerticalSpacing(0, 0), null);
+    style,
+    const HorizontalSpacing(0, 0),
+    VerticalSpacing(above, 0),
+    const VerticalSpacing(0, 0),
+    null,
+  );
   TextStyle heading(double size) => base.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w700);
   return DefaultStyles(
     paragraph: block(base),
@@ -29,8 +30,12 @@ DefaultStyles noteStyles(BuildContext context) {
     h6: block(heading(14), above: 4),
     placeHolder: block(base.copyWith(color: c.faint)),
     lists: DefaultListBlockStyle(
-      base, const HorizontalSpacing(0, 0), const VerticalSpacing(4, 4), const VerticalSpacing(0, 2), null, null,
-      // The editor's own widths don't grow with the phone's text size.
+      base,
+      const HorizontalSpacing(0, 0),
+      const VerticalSpacing(4, 4),
+      const VerticalSpacing(0, 2),
+      null,
+      null,
       numberPointWidthBuilder: (_, count) => em * ('$count'.length < 3 ? 2 : '$count'.length / 2 + 1),
       indentWidthBuilder: (block, _, count, numberWidth) {
         final style = block.style.attributes;
@@ -40,12 +45,11 @@ DefaultStyles noteStyles(BuildContext context) {
       },
     ),
     link: TextStyle(color: c.accent, decoration: TextDecoration.underline, decorationColor: c.accent),
-    small: const TextStyle(), // see extraStyleKey
+    small: const TextStyle(),
     color: c.text,
   );
 }
 
-/// Shows what [extraStyleKey] carries, as far as it is readable here.
 TextStyle extraNoteStyle(Attribute attribute, AppColors colors) {
   if (attribute.key != extraStyleKey) return const TextStyle();
   final css = parseCss('${attribute.value ?? ''}');
@@ -64,21 +68,18 @@ TextStyle extraNoteStyle(Attribute attribute, AppColors colors) {
 }
 
 double? _fontSize(String? css) => switch (css) {
-      'x-small' || 'small' => 14,
-      'large' => 19,
-      'x-large' => 22,
-      'xx-large' => 26,
-      // The desktop's normal text is 9 or 10 pt, the phone's 16.
-      final size? when size.endsWith('pt') => switch (double.tryParse(size.substring(0, size.length - 2))) {
-          final pt? when pt > 10 => (pt * 1.6).clamp(16, 30).toDouble(),
-          final pt? when pt < 9 => 14,
-          _ => null,
-        },
-      _ => null,
-    };
+  'x-small' || 'small' => 14,
+  'large' => 19,
+  'x-large' => 22,
+  'xx-large' => 26,
+  final size? when size.endsWith('pt') => switch (double.tryParse(size.substring(0, size.length - 2))) {
+    final pt? when pt > 10 => (pt * 1.6).clamp(16, 30).toDouble(),
+    final pt? when pt < 9 => 14,
+    _ => null,
+  },
+  _ => null,
+};
 
-/// Text colours that would vanish on this theme's background are left out;
-/// text on a coloured background gets a colour that can be read.
 (Color?, Color?) _readable(Map<String, String> css, AppColors c) {
   final background = _color(css['background-color']);
   var text = _color(css['color']);
@@ -94,7 +95,6 @@ double _contrast(Color a, Color b) {
   return x > y ? x / y : y / x;
 }
 
-/// `#rgb`, `#rrggbb` and `rgb[a](...)`, which is all Qt writes.
 Color? _color(String? css) {
   if (css == null) return null;
   if (css.startsWith('#')) {
@@ -113,15 +113,12 @@ Color? _color(String? css) {
 
 String cssColor(Color color) => '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
-/// Note HTML for the read-only view: the phone's own font and size, colours
-/// that can be read, and no pictures from outside the note (they may be files
-/// on the computer, and loading them would tell a website about the note).
 String readerHtml(String content, AppColors colors) {
   final body = html.parse(content).body!;
   for (final e in body.querySelectorAll('[style]')) {
     final css = parseCss(e.attributes['style']);
     var (text, background) = _readable(css, colors);
-    if (e.parent?.localName == 'a') text = null; // links have the app's colour
+    if (e.parent?.localName == 'a') text = null;
     for (final name in ['font-family', 'color', 'background-color']) {
       css.remove(name);
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../controllers/cache.dart';
 import '../../controllers/reminders.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
@@ -17,7 +18,8 @@ class RemindersPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reminders = RemindersController(context.watch<AppDatabase>()), all = reminders.all();
+    final db = context.watch<AppDatabase>(), reminders = RemindersController(db);
+    final all = db.cached('reminders', reminders.all);
     final on = all.where(isEnabled);
     return Scaffold(
       appBar: AppBar(title: const Text('Reminders')),
@@ -28,26 +30,29 @@ class RemindersPage extends StatelessWidget {
               icon: const Icon(Icons.add),
               label: const Text('Add reminder'),
             ),
-      body: PageBody(children: [
-        if (on.isNotEmpty) const NotificationNotice(),
-        if (all.isEmpty)
-          EmptyState(
-            icon: Icons.notifications_none,
-            title: 'No reminders yet',
-            message: 'A reminder can repeat every few minutes or at a set time on chosen days.',
-            action: FilledButton(onPressed: () => showReminderForm(context), child: const Text('Add reminder')),
-          )
-        else ...[
-          RowGroup(children: [for (final r in all) _row(context, reminders, r)]),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(2, 12, 2, 0),
-            child: _Footer(
-              text: '${on.length} of ${all.length} on.',
-              repeats: on.any((r) => r['mode'] != daily),
+      body: PageBody(
+        children: [
+          if (on.isNotEmpty) const NotificationNotice(),
+          if (all.isEmpty)
+            EmptyState(
+              icon: Icons.notifications_none,
+              title: 'No reminders yet',
+              message: 'A reminder can repeat every few minutes or at a set time on chosen days.',
+              action: FilledButton(onPressed: () => showReminderForm(context), child: const Text('Add reminder')),
+            )
+          else ...[
+            LazyRows(
+              count: all.length,
+              keyOf: (i) => ValueKey(all[i]['id'] ?? i),
+              row: (_, i) => _row(context, reminders, all[i]),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 12, 2, 0),
+              child: _Footer(text: '${on.length} of ${all.length} on.', repeats: on.any((r) => r['mode'] != daily)),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
@@ -57,8 +62,10 @@ class RemindersPage extends StatelessWidget {
       onTap: () => showReminderForm(context, reminder),
       contentPadding: const EdgeInsets.only(left: 16, right: 10),
       title: Text(name, style: on ? null : TextStyle(color: context.colors.muted)),
-      subtitle: Text('${scheduleText(reminder)}${on ? '' : ' · off'}',
-          style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+      subtitle: Text(
+        '${scheduleText(reminder)}${on ? '' : ' · off'}',
+        style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+      ),
       trailing: Semantics(
         label: name,
         child: Switch(
@@ -74,7 +81,6 @@ class RemindersPage extends StatelessWidget {
   }
 }
 
-/// How many are on, and what a phone can't do that the PC can.
 class _Footer extends StatelessWidget {
   const _Footer({required this.text, required this.repeats});
   final String text;

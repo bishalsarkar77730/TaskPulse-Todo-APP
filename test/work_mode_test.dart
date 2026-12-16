@@ -18,14 +18,12 @@ import 'package:taskpulse/services/work_platform.dart';
 
 import 'support.dart';
 
-/// A clock the tests move.
 class Clock {
   DateTime time = DateTime(2026, 12, 16, 14, 30);
   DateTime call() => time;
   void pass(Duration duration) => time = time.add(duration);
 }
 
-/// Memory instead of the phone's storage.
 class Memory {
   Json? state;
   Future<void> write(Json next) async => state = next;
@@ -34,7 +32,6 @@ class Memory {
 LocalWork iphone(Memory memory, Clock clock) =>
     LocalWork(read: () => memory.state, write: memory.write, now: clock.call);
 
-/// An Android phone: sessions as in [LocalWork], and what else Android tells.
 class FakeAndroid extends LocalWork {
   FakeAndroid(Memory memory, Clock clock) : super(read: () => memory.state, write: memory.write, now: clock.call);
 
@@ -84,7 +81,9 @@ class FakeAndroid extends LocalWork {
       case 'pickContact':
         return picked;
       case 'phones':
-        return {for (final n in arguments['names'] as List) n: ['+91 98300 12345']};
+        return {
+          for (final n in arguments['names'] as List) n: ['+91 98300 12345'],
+        };
       case 'askCalls':
         return role = true;
       case 'askContacts':
@@ -100,6 +99,15 @@ class FakeAndroid extends LocalWork {
   }
 }
 
+Future<void> holdToEnd(WidgetTester tester, [Duration time = const Duration(milliseconds: 4100)]) async {
+  await tester.ensureVisible(find.text('Hold to end'));
+  final finger = await tester.startGesture(tester.getCenter(find.text('Hold to end')));
+  await tester.pump();
+  await tester.pump(time);
+  await finger.up();
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late Clock clock;
   late Memory memory;
@@ -113,9 +121,13 @@ void main() {
     phone = FakeAndroid(memory, clock);
   });
 
-  /// Shows [page] with Work mode above it, as the app does.
-  Future<void> open(WidgetTester tester, Widget page,
-      {WorkPlatform? platform, Size size = const Size(412, 915), double textScale = 1}) async {
+  Future<void> open(
+    WidgetTester tester,
+    Widget page, {
+    WorkPlatform? platform,
+    Size size = const Size(412, 915),
+    double textScale = 1,
+  }) async {
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
@@ -124,23 +136,28 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     db = (await tester.runAsync(signedInPhone))!;
     work = WorkMode(db, platform: platform ?? phone, now: clock.call);
-    await tester.pumpWidget(MultiProvider(
-      providers: [ChangeNotifierProvider.value(value: db), ChangeNotifierProvider.value(value: work)],
-      child: MaterialApp(theme: buildTheme(Brightness.light), home: page),
-    ));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: db),
+          ChangeNotifierProvider.value(value: work),
+        ],
+        child: MaterialApp(theme: buildTheme(Brightness.light), home: page),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
-  /// Timers must be gone before the test ends.
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     work.dispose();
   }
 
-  final bar = Scaffold(appBar: AppBar(title: const Text('Today'), actions: const [WorkModeButton()]));
+  final bar = Scaffold(
+    appBar: AppBar(title: const Text('Today'), actions: const [WorkModeButton()]),
+  );
   final button = find.byType(WorkModeButton);
 
-  /// Work with WhatsApp silenced.
   void setUpApps([FocusMode Function(FocusMode)? change]) {
     final mode = presets.first.copyWith(apps: {'com.whatsapp'});
     memory.state = {
@@ -171,8 +188,6 @@ void main() {
       expect(find.textContaining('Restricted setting'), findsOneWidget);
       await tap(tester, find.text('Open Android settings'));
       expect(phone.calls, contains('open access'));
-
-      // Back from the settings, with access.
       phone.access = true;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -192,8 +207,10 @@ void main() {
       setUpApps();
       await open(tester, bar);
       expect(find.bySemanticsLabel('Work mode is off. Turn on Work'), findsOneWidget);
-      expect(tester.getSize(find.descendant(of: button, matching: find.byType(InkWell))).shortestSide,
-          greaterThanOrEqualTo(44));
+      expect(
+        tester.getSize(find.descendant(of: button, matching: find.byType(InkWell))).shortestSide,
+        greaterThanOrEqualTo(44),
+      );
       await tap(tester, button);
       expect(work.isOn, true);
       expect(find.text('Work is on until 3:30 PM'), findsOneWidget);
@@ -204,7 +221,7 @@ void main() {
       await tap(tester, button);
       expect(work.isOn, false);
       expect(find.text('Work is off'), findsOneWidget);
-      expect(work.history, isEmpty); // too short to count
+      expect(work.history, isEmpty);
       handle.dispose();
       await close(tester);
     });
@@ -235,7 +252,7 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.text('Study'));
       expect(work.active?.mode.name, 'Study');
-      expect(work.mode.name, 'Study'); // the next tap uses it
+      expect(work.mode.name, 'Study');
       await close(tester);
     });
 
@@ -285,6 +302,8 @@ void main() {
       await open(tester, bar);
       expect(find.text('2 h 30 min'), findsOneWidget);
       await tap(tester, button);
+      expect(work.isOn, true);
+      await holdToEnd(tester);
       expect(work.isOn, false);
       expect(find.text('Work is off until its next scheduled time'), findsOneWidget);
       await close(tester);
@@ -307,7 +326,7 @@ void main() {
       await open(tester, const ModeEditorPage('work'));
       await tap(tester, find.text('Add from contacts'));
       expect(find.text('Asha Roy'), findsOneWidget);
-      await tap(tester, find.text('Add from contacts')); // twice is once
+      await tap(tester, find.text('Add from contacts'));
       expect(find.text('Asha Roy'), findsOneWidget);
       await tap(tester, find.text('Type a name'));
       await tester.enterText(find.byType(TextField), ' Ravi ');
@@ -379,7 +398,13 @@ void main() {
     });
 
     testWidgets('modes are added, copied and deleted', (tester) async {
-      setUpApps((m) => m.copyWith(schedules: [(days: {0}, from: 0, to: 60)]));
+      setUpApps(
+        (m) => m.copyWith(
+          schedules: [
+            (days: {0}, from: 0, to: 60),
+          ],
+        ),
+      );
       await open(tester, const WorkModePage(), size: const Size(412, 2000));
       final copy = await work.add(from: work.mode);
       expect((copy.name, copy.schedules.length), ('Work copy', 0));
@@ -413,6 +438,9 @@ void main() {
 
     clock.pass(const Duration(minutes: 20));
     await tap(tester, find.text('Turn off Work'));
+    expect(find.text('Working on: Write report'), findsOneWidget);
+    await holdToEnd(tester);
+    expect(find.text('Work ended early'), findsOneWidget);
     expect(find.text('Finished “Write report”?'), findsOneWidget);
     expect(find.text('20 min'), findsWidgets);
     await tester.runAsync(() async {
@@ -421,7 +449,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(TaskController(db).day(today()).single['completed'], true);
-    expect(find.text('Work is over'), findsNothing);
+    expect(find.text('Work ended early'), findsNothing);
     await close(tester);
   });
 
@@ -439,7 +467,7 @@ void main() {
     expect(work.phase, (resting: false, until: DateTime(2026, 12, 16, 15, 21)));
     expect(work.active!.worked(clock.time), const Duration(minutes: 25));
     await pass(tester, const Duration(minutes: 34, seconds: 1));
-    expect(work.history.single.minutes, 54); // 25, then 25 and 4 around a break
+    expect(work.history.single.minutes, 54);
     await close(tester);
   });
 
@@ -459,7 +487,13 @@ void main() {
       await open(tester, const ModeEditorPage('work'), platform: iphone(memory, clock), size: const Size(412, 2000));
       expect(find.text('How long'), findsOneWidget);
       expect(find.text('Breaks'), findsOneWidget);
-      for (final absent in ['Silenced apps', 'People who still get through', 'Schedule', 'Phone calls', 'Paused apps']) {
+      for (final absent in [
+        'Silenced apps',
+        'People who still get through',
+        'Schedule',
+        'Phone calls',
+        'Paused apps',
+      ]) {
         expect(find.text(absent), findsNothing);
       }
       await close(tester);
@@ -542,8 +576,8 @@ void main() {
       await work.applyShared(state);
       expect((work.active?.mode.name, work.endsAt), ('Study', DateTime(2026, 12, 16, 16)));
       final times = phone.calls.length;
-      await work.applyShared(state); // the same again
-      await work.applyShared({...state, 'on': false, 'changed_at': iso(13)}); // older
+      await work.applyShared(state);
+      await work.applyShared({...state, 'on': false, 'changed_at': iso(13)});
       expect(phone.calls.length, times);
       expect(work.isOn, true);
       await work.applyShared({...state, 'on': false, 'changed_at': iso(14, 30)});
@@ -578,12 +612,24 @@ void main() {
         'access': true,
         'connected': true,
         'modes': [
-          mode.copyWith(schedules: [(days: {0}, from: 1, to: 2)]).toMap(),
+          mode
+              .copyWith(
+                schedules: [
+                  (days: {0}, from: 1, to: 2),
+                ],
+              )
+              .toMap(),
         ],
         'lastMode': 'work',
         'active': null,
         'held': {'WhatsApp': 2},
-        'summary': {...done, 'early': true, 'apps': {'WhatsApp': 2}, 'task': null},
+        'streak': 3,
+        'summary': {
+          ...done,
+          'early': true,
+          'apps': {'WhatsApp': 2},
+          'task': null,
+        },
         'history': [done],
         'change': null,
       };
@@ -591,6 +637,9 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final work = WorkMode(await signedInPhone(), platform: AndroidWork());
     await work.refresh();
+    expect(work.streak, 3);
+    expect(work.summary?.early, true);
+    expect(work.history.single.early, isNull);
     expect(work.heldCounts, {'WhatsApp': 2});
     expect(work.summary?.apps, {'WhatsApp': 2});
     expect(work.history.single.held, 2);
@@ -609,7 +658,12 @@ void main() {
   });
 
   test('words', () {
-    expect([for (final m in [0, 45, 60, 90]) minutesLabel(m)], ['0 min', '45 min', '1 h', '1 h 30 min']);
+    expect(
+      [
+        for (final m in [0, 45, 60, 90]) minutesLabel(m),
+      ],
+      ['0 min', '45 min', '1 h', '1 h 30 min'],
+    );
     expect(daysLabel({0, 1, 2, 3, 4}), 'Mon to Fri');
     expect(daysLabel({4, 0}), 'Mon, Fri');
     expect(timesLabel((days: {0}, from: 22 * 60, to: 7 * 60)), '10:00 PM to 7:00 AM the next day');
@@ -618,16 +672,20 @@ void main() {
   for (final (size, scale) in const [(Size(320, 640), 2.0), (Size(1100, 800), 1.0)]) {
     testWidgets('fits ${size.width.round()} wide with text $scale times as large', (tester) async {
       for (final platform in [null, iphone(memory, clock)]) {
-        setUpApps((m) => m.copyWith(
-              name: 'A rather long name of a mode',
-              people: [(name: 'Somebody with quite a long name', phones: const [])],
-              schedules: [(days: {0, 2, 4}, from: 22 * 60, to: 60)],
-              urgentWords: ['urgent'],
-              repeated: true,
-              quietCalls: true,
-              blocks: true,
-              breaks: true,
-            ));
+        setUpApps(
+          (m) => m.copyWith(
+            name: 'A rather long name of a mode',
+            people: [(name: 'Somebody with quite a long name', phones: const [])],
+            schedules: [
+              (days: {0, 2, 4}, from: 22 * 60, to: 60),
+            ],
+            urgentWords: ['urgent'],
+            repeated: true,
+            quietCalls: true,
+            blocks: true,
+            breaks: true,
+          ),
+        );
         memory.state!['history'] = [
           {'start': 0, 'end': 3600000, 'mode': 'A rather long name of a mode', 'minutes': 60, 'held': 12},
         ];
@@ -638,8 +696,8 @@ void main() {
             await open(tester, page, platform: platform, size: size, textScale: scale);
             if (on) await work.start();
             await tester.pumpAndSettle();
-            for (var i = 0; i < 12 && find.byType(ListView).evaluate().isNotEmpty; i++) {
-              await tester.drag(find.byType(ListView).first, const Offset(0, -400), warnIfMissed: false);
+            for (var i = 0; i < 12 && find.byType(CustomScrollView).evaluate().isNotEmpty; i++) {
+              await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -400), warnIfMissed: false);
               await tester.pump();
             }
             expect(tester.takeException(), isNull);

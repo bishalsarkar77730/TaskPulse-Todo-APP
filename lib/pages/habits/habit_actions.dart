@@ -3,37 +3,92 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/habits.dart';
+import '../../controllers/reminders.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
+import '../../services/notifications.dart';
+import '../../widgets/moments.dart';
 import '../../widgets/widgets.dart';
 
-Color statusColor(BuildContext context, HabitStatus status) => switch (status) {
-      HabitStatus.doneToday => context.colors.positive,
-      HabitStatus.missed => context.colors.warning,
-      HabitStatus.lapsed => context.colors.negative,
-      _ => context.colors.muted,
-    };
+const timeOfDayNames = {'morning': 'Morning', 'afternoon': 'Afternoon', 'evening': 'Evening', '': 'Any time'};
 
-String plural(int count, String word) => '$count $word${count == 1 ? '' : 's'}';
 String percent(double value) => '${(value * 100).round()}%';
 
-Future<void> restartHabit(BuildContext context, HabitsController habits, Json habit) async {
-  final sure = await confirm(
+String _why(Json habit) => '${habit['goal'] ?? ''}';
+String _inARow(Json habit) => cleanDays(habit['days']).length % 7 == 0 ? 'days in a row' : 'in a row';
+
+Future<void> toggleHabit(BuildContext context, HabitsController habits, Json habit, {DateTime? day}) async {
+  final id = '${habit['id']}', date = day ?? habits.today, isToday = date == habits.today;
+  if (checkinDates(habit).contains(date)) {
+    final stakes = undoStakes(habit, date, habits.today);
+    if (stakes != null) {
+      final sure = await askStakes(
+        context,
+        key: 'undo/$id',
+        title: isToday ? 'Undo today\'s check-in?' : 'Undo this check-in?',
+        stakes: stakes,
+        caption: _inARow(habit),
+        why: _why(habit),
+        go: 'Undo check-in',
+      );
+      if (!sure) return;
+    }
+    await habits.toggleCheckin(id, date);
+    return;
+  }
+  await habits.toggleCheckin(id, date);
+  final stats = habits.stats(habits.get(id) ?? habit), streak = stats.currentStreak;
+  if (!isToday || !milestones.contains(streak) || !context.mounted) return;
+  await Future<void>.delayed(motion(context, 600));
+  if (!context.mounted) return;
+  await celebrate(
     context,
-    title: 'Restart habit',
-    message: 'Start "${habit['name']}" over from today? Earlier check-ins will be cleared.',
-    action: 'Restart',
+    title: '${habit['name'] ?? ''}',
+    number: streak,
+    caption: _inARow(habit),
+    text: 'That is ${streakText(habit, streak)}, and ${stats.total} check-ins in all.',
+    why: _why(habit),
   );
-  if (sure) await habits.restart('${habit['id']}');
 }
 
-/// Adds a habit, or edits [habit].
-Future<void> showHabitForm(BuildContext context, [Json? habit]) => showFormSheet<void>(
+Future<void> skipHabit(BuildContext context, HabitsController habits, Json habit) async {
+  final id = '${habit['id']}';
+  final sure = await askStakes(
+    context,
+    key: 'skip/$id',
+    title: 'Skip today?',
+    stakes: skipStakes(habit, habits.today),
+    caption: _inARow(habit),
+    go: habits.stats(habit).skipsLeft > 0 ? 'Skip today' : null,
+  );
+  if (sure) await habits.skipToday(id);
+}
+
+Future<void> deleteHabit(BuildContext context, HabitsController habits, Json habit, VoidCallback gone) async {
+  final id = '${habit['id']}', stakes = deleteStakes(habit, habits.today);
+  if (stakes != null) {
+    final sure = await askStakes(
       context,
-      title: habit == null ? 'Add habit' : 'Edit habit',
-      builder: (_) => [_HabitForm(habit)],
+      key: 'delete/$id',
+      title: 'Delete ${habit['name'] ?? 'habit'}?',
+      stakes: stakes,
+      caption: habits.stats(habit).currentStreak >= stakesFrom ? _inARow(habit) : 'check-ins',
+      why: _why(habit),
+      go: 'Delete habit',
     );
+    if (!sure || !context.mounted) return;
+  }
+  notify(context, 'Habit deleted', action: 'Undo', onAction: () => habits.undoDelete(id));
+  gone();
+  await habits.delete(id);
+}
+
+Future<void> showHabitForm(BuildContext context, [Json? habit]) => showFormSheet<void>(
+  context,
+  title: habit == null ? 'Add habit' : 'Edit habit',
+  builder: (_) => [_HabitForm(habit)],
+);
 
 class _HabitForm extends StatefulWidget {
   const _HabitForm(this.habit);
@@ -46,9 +101,12 @@ class _HabitForm extends StatefulWidget {
 class _HabitFormState extends State<_HabitForm> {
   late final Json _old = widget.habit ?? const {};
   late final _name = TextEditingController(text: '${_old['name'] ?? ''}');
-  late final _goal = TextEditingController(text: '${_old['goal'] ?? ''}');
+  late final _goal = TextEditingController(text: _why(_old));
   late final _duration = TextEditingController(text: '${_old['duration'] ?? 30}');
   late String _unit = habitUnits.containsKey(_old['unit']) ? _old['unit'] as String : 'Days';
+  late final Set<int> _days = cleanDays(_old['days']).toSet();
+  late String _part = timesOfDay.contains(_old['time_of_day']) ? _old['time_of_day'] as String : '';
+  late (int, int)? _time = parseTime(_old['reminder_time']);
   String? _nameError, _durationError;
 
   @override
@@ -59,6 +117,15 @@ class _HabitFormState extends State<_HabitForm> {
     super.dispose();
   }
 
+  Future<void> _pickTime() async {
+    final (hour, minute) = _time ?? const {'afternoon': (14, 0), 'evening': (20, 0)}[_part] ?? (8, 0);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: hour, minute: minute),
+    );
+    if (picked != null && mounted) setState(() => _time = (picked.hour, picked.minute));
+  }
+
   Future<void> _save() async {
     final habits = HabitsController(context.read<AppDatabase>());
     final duration = int.tryParse(_duration.text) ?? 0;
@@ -67,11 +134,20 @@ class _HabitFormState extends State<_HabitForm> {
       _durationError = duration < 1 || duration > 365 ? 'Enter a number from 1 to 365.' : null;
     });
     if (_nameError != null || _durationError != null) return;
+    final service = _time == null ? null : context.read<NotificationService>();
+    final reminder = _time == null ? '' : timeKey(_time!.$1, _time!.$2);
     Navigator.pop(context);
     if (widget.habit == null) {
-      await habits.add(_name.text, goal: _goal.text, duration: duration, unit: _unit);
+      await habits.add(
+        _name.text,
+        goal: _goal.text,
+        duration: duration,
+        unit: _unit,
+        days: _days,
+        timeOfDay: _part,
+        reminderTime: reminder,
+      );
     } else {
-      // Only what was changed here: another device may have changed the rest.
       T? changed<T>(T value, Object? old) => value == old ? null : value;
       await habits.update(
         '${_old['id']}',
@@ -79,12 +155,20 @@ class _HabitFormState extends State<_HabitForm> {
         goal: changed(_goal.text, _old['goal'] ?? ''),
         duration: changed(duration, _old['duration']),
         unit: changed(_unit, _old['unit']),
+        days: sameJson(_days.toList()..sort(), cleanDays(_old['days'])) ? null : _days,
+        timeOfDay: changed(_part, _old['time_of_day'] ?? ''),
+        reminderTime: changed(reminder, _old['reminder_time'] ?? ''),
       );
     }
+    await service?.askOnce();
   }
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget build(BuildContext context) {
+    final muted = context.text.bodySmall?.copyWith(color: context.colors.muted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         Field(
           'Name',
           child: TextField(
@@ -103,25 +187,96 @@ class _HabitFormState extends State<_HabitForm> {
           ),
         ),
         Field(
+          'Days',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final (i, name) in weekdays.indexed)
+                    FilterChip(
+                      label: Text(name),
+                      selected: _days.contains(i),
+                      onSelected: (on) => setState(() => on ? _days.add(i) : _days.remove(i)),
+                    ),
+                ],
+              ),
+              Text(
+                _days.isEmpty || _days.length == 7
+                    ? 'Every day. Choose days to limit it.'
+                    : 'Other days never count as missed.',
+                style: muted,
+              ),
+            ],
+          ),
+        ),
+        Field(
+          'Time of day',
+          child: Wrap(
+            spacing: 8,
+            children: [
+              for (final MapEntry(:key, :value) in timeOfDayNames.entries)
+                ChoiceChip(label: Text(value), selected: key == _part, onSelected: (_) => setState(() => _part = key)),
+            ],
+          ),
+        ),
+        Field(
+          'Reminder (optional)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                spacing: 4,
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickTime,
+                      icon: const Icon(Icons.schedule, size: 20),
+                      label: Text(_time == null ? 'Choose a time' : formatTime(timeKey(_time!.$1, _time!.$2))),
+                    ),
+                  ),
+                  if (_time != null)
+                    IconButton(
+                      tooltip: 'Remove reminder',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(() => _time = null),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text('Only on planned days, and only if you haven\'t checked in yet.', style: muted),
+            ],
+          ),
+        ),
+        Field(
           'Run it for',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(
-              controller: _duration,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-              decoration: InputDecoration(errorText: _durationError),
-            ),
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
-              for (final unit in habitUnits.keys)
-                ChoiceChip(
-                  label: Text(unit),
-                  selected: unit == _unit,
-                  onSelected: (_) => setState(() => _unit = unit),
-                ),
-            ]),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _duration,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                decoration: InputDecoration(errorText: _durationError),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final unit in habitUnits.keys)
+                    ChoiceChip(
+                      label: Text(unit),
+                      selected: unit == _unit,
+                      onSelected: (_) => setState(() => _unit = unit),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         FilledButton(onPressed: _save, child: Text(widget.habit == null ? 'Add habit' : 'Save')),
-      ]);
+      ],
+    );
+  }
 }

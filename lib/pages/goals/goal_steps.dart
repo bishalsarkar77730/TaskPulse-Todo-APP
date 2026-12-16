@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../controllers/goals.dart';
 import '../../core/theme.dart';
 import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
+import 'goal_actions.dart';
 
-/// The checklist of a goal, with a field to add to it.
 class GoalSteps extends StatelessWidget {
   const GoalSteps(this.goals, this.goal, {super.key});
   final GoalsController goals;
@@ -14,47 +15,52 @@ class GoalSteps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = '${goal['id']}', steps = stepsOf(goal), muted = context.colors.muted;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SectionTitle(steps.isEmpty ? 'Steps' : 'Steps, ${steps.where(isDone).length} of ${steps.length} done'),
-      if (steps.isEmpty)
-        Text('Break the goal into small steps you can tick off.', style: TextStyle(color: muted))
-      else
-        Card(
-          child: ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorderItem: (from, to) => goals.moveStep(id, '${steps[from]['id']}', to - from),
-            children: [
-              for (final (i, step) in steps.indexed)
-                ReorderableDelayedDragStartListener(
-                  key: ValueKey(step['id']),
-                  index: i,
-                  child: _StepRow(goals, id, step, index: i, last: i == steps.length - 1),
-                ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionTitle(steps.isEmpty ? 'Steps' : 'Steps, ${steps.where(isDone).length} of ${steps.length} done'),
+        if (steps.isEmpty)
+          Text('Break the goal into small steps you can tick off.', style: TextStyle(color: muted))
+        else
+          Card(
+            child: ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              onReorderItem: (from, to) => goals.moveStep(id, '${steps[from]['id']}', to - from),
+              children: [
+                for (final (i, step) in steps.indexed)
+                  ReorderableDelayedDragStartListener(
+                    key: ValueKey(step['id']),
+                    index: i,
+                    child: _StepRow(goals, goal, step, index: i, last: i == steps.length - 1),
+                  ),
+              ],
+            ),
           ),
-        ),
-      const SizedBox(height: 10),
-      _NewStep(goals, id),
-      if (steps.length > 1)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text('Hold a step and drag it to change the order.',
-              style: context.text.bodySmall?.copyWith(color: muted)),
-        ),
-    ]);
+        const SizedBox(height: 10),
+        _NewStep(goals, id),
+        if (steps.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Hold a step and drag it to change the order.',
+              style: context.text.bodySmall?.copyWith(color: muted),
+            ),
+          ),
+      ],
+    );
   }
 }
 
 class _StepRow extends StatelessWidget {
-  const _StepRow(this.goals, this.goalId, this.step, {required this.index, required this.last});
+  const _StepRow(this.goals, this.goal, this.step, {required this.index, required this.last});
   final GoalsController goals;
-  final String goalId;
-  final Json step;
+  final Json goal, step;
   final int index;
   final bool last;
 
+  String get goalId => '${goal['id']}';
   String get _id => '${step['id']}';
   String get _text => '${step['text'] ?? ''}';
 
@@ -64,10 +70,15 @@ class _StepRow extends StatelessWidget {
   }
 
   Future<void> _edit(BuildContext context) => showFormSheet<void>(
-        context,
-        title: 'Edit step',
-        builder: (_) => [_StepForm(text: _text, onSave: (text) => goals.setStep(goalId, _id, text: text))],
-      );
+    context,
+    title: 'Edit step',
+    builder: (_) => [
+      StepForm(
+        text: _text,
+        onSave: (text) => goals.setStep(goalId, _id, text: text),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -75,48 +86,56 @@ class _StepRow extends StatelessWidget {
     return Material(
       color: c.surface,
       child: DecoratedBox(
-        decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: c.line))),
-        child: Row(children: [
-          Expanded(
-            child: CheckboxListTile(
-              value: done,
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: const EdgeInsets.only(left: 4),
-              horizontalTitleGap: 4,
-              title: Text(
-                _text,
-                style: done ? TextStyle(color: c.muted, decoration: TextDecoration.lineThrough) : null,
+        decoration: BoxDecoration(
+          border: last ? null : Border(bottom: BorderSide(color: c.line)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: CheckboxListTile(
+                value: done,
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: const EdgeInsets.only(left: 4),
+                horizontalTitleGap: 4,
+                title: Text(
+                  _text,
+                  style: done ? TextStyle(color: c.muted, decoration: TextDecoration.lineThrough) : null,
+                ),
+                onChanged: (value) {
+                  if (value!) HapticFeedback.mediumImpact();
+                  tickStep(context, goals, goal, _id, value);
+                },
               ),
-              onChanged: (value) => goals.setStep(goalId, _id, done: value),
             ),
-          ),
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'Step options',
-            icon: Icon(Icons.more_vert, color: c.muted),
-            onSelected: (action) => action(),
-            itemBuilder: (_) => [
-              PopupMenuItem(value: () => _edit(context), child: const Text('Edit')),
-              if (index > 0) PopupMenuItem(value: () => goals.moveStep(goalId, _id, -1), child: const Text('Move up')),
-              if (!last) PopupMenuItem(value: () => goals.moveStep(goalId, _id, 1), child: const Text('Move down')),
-              PopupMenuItem(value: () => _remove(context), child: const Text('Remove')),
-            ],
-          ),
-        ]),
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Step options',
+              icon: Icon(Icons.more_vert, color: c.muted),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: () => _edit(context), child: const Text('Edit')),
+                if (index > 0)
+                  PopupMenuItem(value: () => goals.moveStep(goalId, _id, -1), child: const Text('Move up')),
+                if (!last) PopupMenuItem(value: () => goals.moveStep(goalId, _id, 1), child: const Text('Move down')),
+                PopupMenuItem(value: () => _remove(context), child: const Text('Remove')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StepForm extends StatefulWidget {
-  const _StepForm({required this.text, required this.onSave});
+class StepForm extends StatefulWidget {
+  const StepForm({super.key, required this.text, required this.onSave});
   final String text;
   final void Function(String text) onSave;
 
   @override
-  State<_StepForm> createState() => _StepFormState();
+  State<StepForm> createState() => StepFormState();
 }
 
-class _StepFormState extends State<_StepForm> {
+class StepFormState extends State<StepForm> {
   late final _text = TextEditingController(text: widget.text);
 
   @override
@@ -132,15 +151,19 @@ class _StepFormState extends State<_StepForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
-        TextField(
-          controller: _text,
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-          onSubmitted: (_) => _save(),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Save')),
-      ]);
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 14,
+    children: [
+      TextField(
+        controller: _text,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        onSubmitted: (_) => _save(),
+      ),
+      FilledButton(onPressed: _save, child: const Text('Save')),
+    ],
+  );
 }
 
 class _NewStep extends StatefulWidget {
@@ -165,26 +188,29 @@ class _NewStepState extends State<_NewStep> {
   void _add() {
     widget.goals.addStep(widget.goalId, _text.text);
     _text.clear();
-    _focus.requestFocus(); // ready for the next one
+    _focus.requestFocus();
   }
 
   @override
-  Widget build(BuildContext context) => Row(spacing: 8, children: [
-        Expanded(
-          child: TextField(
-            controller: _text,
-            focusNode: _focus,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            onEditingComplete: _add,
-            decoration: const InputDecoration(hintText: 'Add a step'),
-          ),
+  Widget build(BuildContext context) => Row(
+    spacing: 8,
+    children: [
+      Expanded(
+        child: TextField(
+          controller: _text,
+          focusNode: _focus,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          onEditingComplete: _add,
+          decoration: const InputDecoration(hintText: 'Add a step'),
         ),
-        IconButton.filledTonal(
-          tooltip: 'Add step',
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: _add,
-          icon: const Icon(Icons.add),
-        ),
-      ]);
+      ),
+      IconButton.filledTonal(
+        tooltip: 'Add step',
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: _add,
+        icon: const Icon(Icons.add),
+      ),
+    ],
+  );
 }

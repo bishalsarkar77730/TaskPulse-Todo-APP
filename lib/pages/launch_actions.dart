@@ -1,7 +1,3 @@
-/// Forms opened straight from the home screen: widgets, and a long press on
-/// the app's icon.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -11,15 +7,14 @@ import '../core/format.dart';
 import '../models/database.dart';
 import '../widgets/widgets.dart';
 import 'money/expense_sheet.dart';
+import 'money/money_page.dart';
 import 'notes/note_editor.dart';
 import 'today/add_task_sheet.dart';
 import 'work_mode/work_mode_page.dart';
 
 class LaunchActions {
-  /// What is open now. Tapping the same button again doesn't open a second one.
   final _open = <String>{};
 
-  /// Opens on top of whatever is there, so that nothing being written is lost.
   Future<void> open(BuildContext context, String action) async {
     if (!_open.add(action)) return;
     try {
@@ -40,14 +35,21 @@ class LaunchActions {
           onLimitExceeded: (entry) {
             if (!context.mounted) return;
             notify(
-                context,
-                '${entry['category']} is over its monthly limit: ${money(entry['spent'])} of '
-                '${money(entry['limit'])}, ${money(-entry['remaining'])} over.');
+              context,
+              '${entry['category']} is over its monthly limit: ${money(entry['spent'])} of '
+              '${money(entry['limit'])}, ${money(-entry['remaining'])} over.',
+            );
           },
         );
         await showExpenseSheet(context, fin, month: fin.currentMonth);
       case 'add_note':
         await push(NoteEditor(NotesController.draft()));
+      case 'money_expenses':
+        await push(const MoneyPage(tab: MoneyPage.expenses));
+      case 'money_plans':
+        await push(const MoneyPage(tab: MoneyPage.plans));
+      case 'money_loans':
+        await push(const MoneyPage(tab: MoneyPage.loans));
       case 'work_mode':
         await push(const WorkModePage());
     }

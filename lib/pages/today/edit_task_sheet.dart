@@ -1,6 +1,3 @@
-/// Editing one task of one day.
-library;
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -17,12 +14,11 @@ import 'task_list.dart';
 
 enum EditResult { saved, delete }
 
-/// Saves changes itself; deleting is left to the caller.
 Future<EditResult?> showEditTask(BuildContext context, String date, Json task) => showFormSheet<EditResult>(
-      context,
-      title: 'Edit task',
-      builder: (_) => [_EditTask(date: date, task: task)],
-    );
+  context,
+  title: 'Edit task',
+  builder: (_) => [_EditTask(date: date, task: task)],
+);
 
 class _EditTask extends StatefulWidget {
   const _EditTask({required this.date, required this.task});
@@ -85,14 +81,13 @@ class _EditTaskState extends State<_EditTask> {
     }
     setState(() => _saving = true);
 
-    // Only what was changed here; the rest may have changed elsewhere.
     final links = [
       for (final link in _links.text.split(','))
-        if (link.trim().isNotEmpty) link.trim()
+        if (link.trim().isNotEmpty) link.trim(),
     ];
     final before = subtasksOf(widget.task);
     final after = [
-      for (final s in _subtasks) {...s.subtask, 'text': s.text.text.trim()}
+      for (final s in _subtasks) {...s.subtask, 'text': s.text.text.trim()},
     ];
     final notifications = context.read<NotificationService>();
     final remind = _reminder && (widget.task['notif_enabled'] != true || _time != parseTime(widget.task['notif_time']));
@@ -117,30 +112,36 @@ class _EditTaskState extends State<_EditTask> {
     return Padding(
       key: ObjectKey(s),
       padding: const EdgeInsets.only(bottom: 8),
-      child: Row(children: [
-        ReorderableDragStartListener(
-          index: index,
-          child: Tooltip(
-            message: 'Drag to reorder',
-            child: SizedBox(width: 40, height: 48, child: Icon(Icons.drag_indicator, size: 20, color: context.colors.faint)),
+      child: Row(
+        children: [
+          ReorderableDragStartListener(
+            index: index,
+            child: Tooltip(
+              message: 'Drag to reorder',
+              child: SizedBox(
+                width: 40,
+                height: 48,
+                child: Icon(Icons.drag_indicator, size: 20, color: context.colors.faint),
+              ),
+            ),
           ),
-        ),
-        Expanded(
-          child: TextField(
-            controller: s.text,
-            focusNode: s.focus,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: 'Subtask'),
-            onEditingComplete: _addSubtask,
+          Expanded(
+            child: TextField(
+              controller: s.text,
+              focusNode: s.focus,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(hintText: 'Subtask'),
+              onEditingComplete: _addSubtask,
+            ),
           ),
-        ),
-        IconButton(
-          tooltip: 'Remove subtask',
-          icon: const Icon(Icons.close, size: 20),
-          onPressed: () => setState(() => _removed.add(_subtasks.removeAt(index))),
-        ),
-      ]),
+          IconButton(
+            tooltip: 'Remove subtask',
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: () => setState(() => _removed.add(_subtasks.removeAt(index))),
+          ),
+        ],
+      ),
     );
   }
 
@@ -148,92 +149,98 @@ class _EditTaskState extends State<_EditTask> {
   Widget build(BuildContext context) {
     final task = widget.task, c = context.colors;
     final repeat = describeTaskRepeat(task, widget.date);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Field(
-        'Task',
-        child: TextField(
-          controller: _text,
-          minLines: 1,
-          maxLines: 5,
-          textCapitalization: TextCapitalization.sentences,
-          textInputAction: TextInputAction.done,
-          onChanged: (_) => setState(() {}),
-        ),
-      ),
-      Text('Subtasks', style: context.text.bodySmall?.copyWith(color: c.muted)),
-      const SizedBox(height: 6),
-      ReorderableListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        buildDefaultDragHandles: false,
-        // The cursor's handles can't follow a field that is being dragged.
-        onReorderStart: (_) => FocusScope.of(context).unfocus(),
-        onReorderItem: (from, to) => setState(() => _subtasks.insert(to, _subtasks.removeAt(from))),
-        children: [for (var i = 0; i < _subtasks.length; i++) _subtaskRow(i)],
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: _addSubtask,
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add subtask'),
-        ),
-      ),
-      const SizedBox(height: 8),
-      RowGroup(children: [
-        SwitchListTile(
-          secondary: Icon(Icons.notifications_none, color: c.muted),
-          title: const Text('Reminder'),
-          value: _reminder,
-          onChanged: (on) => setState(() => _reminder = on),
-        ),
-        if (_reminder)
-          ListTile(
-            leading: const Icon(Icons.schedule),
-            title: Text(_time.format(context)),
-            trailing: Icon(Icons.chevron_right, color: c.faint),
-            onTap: _pickTime,
-          ),
-        if (repeat.isNotEmpty)
-          ListTile(
-            leading: const Icon(Icons.repeat),
-            title: Text(repeat),
-            subtitle: inSeries(task)
-                ? Text('Only a new name can also change the following days.', style: TextStyle(color: c.muted))
-                : null,
-          ),
-        for (final link in linksOf(task))
-          ListTile(
-            leading: const Icon(Icons.open_in_new),
-            title: Text(link, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => _open(link),
-          ),
-      ]),
-      const SizedBox(height: 16),
-      Field(
-        'Links',
-        child: TextField(
-          controller: _links,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: 'Separate links with commas'),
-        ),
-      ),
-      const SizedBox(height: 6),
-      Row(children: [
-        IconButton(
-          tooltip: 'Delete task',
-          icon: Icon(Icons.delete_outline, color: c.negative),
-          onPressed: () => Navigator.pop(context, EditResult.delete),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FilledButton(
-            onPressed: _saving || _text.text.trim().isEmpty ? null : _save,
-            child: const Text('Save'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Field(
+          'Task',
+          child: TextField(
+            controller: _text,
+            minLines: 1,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
           ),
         ),
-      ]),
-    ]);
+        Text('Subtasks', style: context.text.bodySmall?.copyWith(color: c.muted)),
+        const SizedBox(height: 6),
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorderStart: (_) => FocusScope.of(context).unfocus(),
+          onReorderItem: (from, to) => setState(() => _subtasks.insert(to, _subtasks.removeAt(from))),
+          children: [for (var i = 0; i < _subtasks.length; i++) _subtaskRow(i)],
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _addSubtask,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add subtask'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        RowGroup(
+          children: [
+            SwitchListTile(
+              secondary: Icon(Icons.notifications_none, color: c.muted),
+              title: const Text('Reminder'),
+              value: _reminder,
+              onChanged: (on) => setState(() => _reminder = on),
+            ),
+            if (_reminder)
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: Text(_time.format(context)),
+                trailing: Icon(Icons.chevron_right, color: c.faint),
+                onTap: _pickTime,
+              ),
+            if (repeat.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.repeat),
+                title: Text(repeat),
+                subtitle: inSeries(task)
+                    ? Text('Only a new name can also change the following days.', style: TextStyle(color: c.muted))
+                    : null,
+              ),
+            for (final link in linksOf(task))
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: Text(link, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () => _open(link),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Field(
+          'Links',
+          child: TextField(
+            controller: _links,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(hintText: 'Separate links with commas'),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Delete task',
+              icon: Icon(Icons.delete_outline, color: c.negative),
+              onPressed: () => Navigator.pop(context, EditResult.delete),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: _saving || _text.text.trim().isEmpty ? null : _save,
+                child: const Text('Save'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> _open(String link) async {
@@ -241,9 +248,7 @@ class _EditTaskState extends State<_EditTask> {
     var opened = false;
     try {
       opened = url != null && await launchUrl(url, mode: LaunchMode.externalApplication);
-    } on Exception {
-      // no app for this kind of link
-    }
+    } on Exception {}
     if (!opened && mounted) notify(context, 'Couldn\'t open this link.');
   }
 }

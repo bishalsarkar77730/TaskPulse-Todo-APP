@@ -1,13 +1,3 @@
-"""Drives the real desktop code for the app's tests.
-
-    python desktop.py fixtures            -> JSON made by the desktop's own code
-    python desktop.py <folder> <step>...  -> runs steps on a desktop "computer"
-
-A step is JSON, e.g. ["note", "id", "title"]. Prints the resulting state.
-
-The database address can be a real one, or ``memory:<file.json>``: a simulated
-database that both programs load from and save to that file.
-"""
 import json
 import os
 import random
@@ -67,7 +57,6 @@ def fixtures() -> dict:
 
 
 def simulate(path: Path):
-    """Serve every connection from ``path``. Returns a function that saves it."""
     import mongomock
     from taskpulse.models import cloud, sync
     server = mongomock.MongoClient()
@@ -83,7 +72,7 @@ def simulate(path: Path):
         def close(self):
             pass
 
-    def bulk_write(self, ops, ordered=True):        # mongomock can't read current pymongo's ops
+    def bulk_write(self, ops, ordered=True):
         for op in ops:
             self.update_one(op._filter, op._doc, upsert=bool(op._upsert))
 

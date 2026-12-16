@@ -1,18 +1,8 @@
-/// Work mode's modes and the block that is on now, as the pages read them.
-/// The decisions about notifications, calls and apps are made on the Android
-/// side (WorkRules.kt); breaks are computed there and here by the same rule.
-library;
-
 import '../models/merge.dart';
 
 int? _int(Object? value) => (value as num?)?.toInt();
 List<String> _texts(Object? value) => [for (final v in value as List? ?? const []) '$v'];
-
-/// Someone who still gets through. Their phones only while the mode silences calls.
 typedef Person = ({String name, List<String> phones});
-
-/// Minutes of the day; an end at or before the start is on the next day.
-/// Days: 0 is Monday.
 typedef Schedule = ({Set<int> days, int from, int to});
 
 class FocusMode {
@@ -36,22 +26,14 @@ class FocusMode {
 
   final String id, name;
   final int minutes;
-
-  /// A minute of the day to end at, instead of after [minutes].
   final int? until;
-
-  /// Android package names.
   final Set<String> apps;
   final List<Person> people;
   final List<Schedule> schedules;
   final List<String> urgentWords;
-
-  /// Whoever writes or calls again and again gets through.
   final bool repeated;
   final bool quietCalls;
   final bool blocks;
-
-  /// Null: the silenced [apps].
   final Set<String>? blockApps;
   final bool breaks;
   final int work, rest;
@@ -68,8 +50,7 @@ class FocusMode {
       until: _int(m['until']),
       apps: _texts(m['apps']).toSet(),
       people: [
-        for (final p in m['people'] as List? ?? const [])
-          (name: '${(p as Map)['name']}', phones: _texts(p['phones'])),
+        for (final p in m['people'] as List? ?? const []) (name: '${(p as Map)['name']}', phones: _texts(p['phones'])),
       ],
       schedules: [
         for (final s in m['schedules'] as List? ?? const [])
@@ -91,22 +72,22 @@ class FocusMode {
   }
 
   Json toMap() => {
-        'id': id,
-        'name': name,
-        'minutes': minutes,
-        'until': until,
-        'apps': [...apps],
-        'people': [
-          for (final p in people) {'name': p.name, 'phones': p.phones},
-        ],
-        'schedules': [
-          for (final s in schedules) {'days': s.days.toList()..sort(), 'from': s.from, 'to': s.to},
-        ],
-        'urgent': {'words': urgentWords, 'repeated': repeated},
-        'quietCalls': quietCalls,
-        'block': {'on': blocks, 'apps': blockApps?.toList()},
-        'breaks': {'on': breaks, 'work': work, 'rest': rest},
-      };
+    'id': id,
+    'name': name,
+    'minutes': minutes,
+    'until': until,
+    'apps': [...apps],
+    'people': [
+      for (final p in people) {'name': p.name, 'phones': p.phones},
+    ],
+    'schedules': [
+      for (final s in schedules) {'days': s.days.toList()..sort(), 'from': s.from, 'to': s.to},
+    ],
+    'urgent': {'words': urgentWords, 'repeated': repeated},
+    'quietCalls': quietCalls,
+    'block': {'on': blocks, 'apps': blockApps?.toList()},
+    'breaks': {'on': breaks, 'work': work, 'rest': rest},
+  };
 
   FocusMode copyWith({
     String? id,
@@ -124,27 +105,24 @@ class FocusMode {
     bool? breaks,
     int? work,
     int? rest,
-  }) =>
-      FocusMode(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        minutes: minutes ?? this.minutes,
-        until: until == null ? this.until : until(),
-        apps: apps ?? this.apps,
-        people: people ?? this.people,
-        schedules: schedules ?? this.schedules,
-        urgentWords: urgentWords ?? this.urgentWords,
-        repeated: repeated ?? this.repeated,
-        quietCalls: quietCalls ?? this.quietCalls,
-        blocks: blocks ?? this.blocks,
-        blockApps: blockApps == null ? this.blockApps : blockApps(),
-        breaks: breaks ?? this.breaks,
-        work: work ?? this.work,
-        rest: rest ?? this.rest,
-      );
+  }) => FocusMode(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    minutes: minutes ?? this.minutes,
+    until: until == null ? this.until : until(),
+    apps: apps ?? this.apps,
+    people: people ?? this.people,
+    schedules: schedules ?? this.schedules,
+    urgentWords: urgentWords ?? this.urgentWords,
+    repeated: repeated ?? this.repeated,
+    quietCalls: quietCalls ?? this.quietCalls,
+    blocks: blocks ?? this.blocks,
+    blockApps: blockApps == null ? this.blockApps : blockApps(),
+    breaks: breaks ?? this.breaks,
+    work: work ?? this.work,
+    rest: rest ?? this.rest,
+  );
 
-  /// When a session started [now] ends. Null if [until] has passed: the next
-  /// one counts only if it is less than half a day away (sleep until 7:00).
   DateTime? endFrom(DateTime now) {
     final until = this.until;
     if (until == null) return now.add(Duration(minutes: minutes));
@@ -161,8 +139,6 @@ const presets = [
 ];
 
 typedef Phase = ({bool resting, DateTime until});
-
-/// The task chosen for a session.
 typedef FocusTask = ({String date, String id, String text});
 
 FocusTask? taskFrom(Object? value) =>
@@ -172,7 +148,6 @@ Json taskMap(FocusTask task) => {'date': task.date, 'id': task.id, 'text': task.
 
 DateTime _time(Object? value) => DateTime.fromMillisecondsSinceEpoch(_int(value)!);
 
-/// A mode that is on.
 class ActiveBlock {
   const ActiveBlock({
     required this.mode,
@@ -187,21 +162,19 @@ class ActiveBlock {
   final FocusMode mode;
   final DateTime start, end;
   final bool scheduled;
-
-  /// When a work period begins, after [workedBefore] of work.
   final DateTime cycleFrom;
   final Duration workedBefore;
   final FocusTask? task;
 
   factory ActiveBlock.fromMap(Json m, FocusMode mode) => ActiveBlock(
-        mode: mode,
-        start: _time(m['start']),
-        end: _time(m['end']),
-        scheduled: m['scheduled'] == true,
-        cycleFrom: _time(m['cycleFrom']),
-        workedBefore: Duration(milliseconds: _int(m['worked']) ?? 0),
-        task: taskFrom(m['task']),
-      );
+    mode: mode,
+    start: _time(m['start']),
+    end: _time(m['end']),
+    scheduled: m['scheduled'] == true,
+    cycleFrom: _time(m['cycleFrom']),
+    workedBefore: Duration(milliseconds: _int(m['worked']) ?? 0),
+    task: taskFrom(m['task']),
+  );
 
   Duration get _work => Duration(minutes: mode.work);
   Duration get _round => Duration(minutes: mode.work + mode.rest);
@@ -216,7 +189,9 @@ class ActiveBlock {
     return (resting: resting, until: _orEnd(began.add(resting ? _round : _work)));
   }
 
-  /// Time worked until [t], breaks left out.
+  double share(DateTime t) =>
+      (t.difference(start).inMilliseconds / end.difference(start).inMilliseconds).clamp(0.0, 1.0);
+
   Duration worked(DateTime t) {
     if (!mode.breaks) return t.difference(start);
     final passed = t.isBefore(cycleFrom) ? Duration.zero : t.difference(cycleFrom);
@@ -225,29 +200,22 @@ class ActiveBlock {
   }
 }
 
-/// A session that is over: only times and numbers.
 class WorkRecord {
   WorkRecord.fromMap(Json m)
-      : mode = '${m['mode']}',
-        start = _time(m['start']),
-        end = _time(m['end']),
-        minutes = _int(m['minutes']) ?? 0,
-        held = _int(m['held']) ?? 0,
-        apps = {for (final e in (m['apps'] as Map? ?? const {}).entries) '${e.key}': _int(e.value)!},
-        early = m['early'] == true,
-        task = taskFrom(m['task']);
+    : mode = '${m['mode']}',
+      start = _time(m['start']),
+      end = _time(m['end']),
+      minutes = _int(m['minutes']) ?? 0,
+      held = _int(m['held']) ?? 0,
+      apps = {for (final e in (m['apps'] as Map? ?? const {}).entries) '${e.key}': _int(e.value)!},
+      early = m['early'] as bool?,
+      task = taskFrom(m['task']);
 
   final String mode;
   final DateTime start, end;
-
-  /// Focused time, without breaks.
   final int minutes;
   final int held;
-
-  /// Turned off before its time.
-  final bool early;
-
-  /// Held notifications per app and the task: only for the one just over.
+  final bool? early;
   final Map<String, int> apps;
   final FocusTask? task;
 }

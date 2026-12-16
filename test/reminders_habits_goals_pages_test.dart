@@ -12,25 +12,35 @@ import 'package:taskpulse/pages/goals/goals_page.dart';
 import 'package:taskpulse/pages/habits/habits_page.dart';
 import 'package:taskpulse/pages/reminders/reminders_page.dart';
 import 'package:taskpulse/services/notifications.dart';
+import 'package:taskpulse/widgets/moments.dart';
 
 import 'notifications_test.dart' show FakePlatform;
 import 'support.dart';
 
-Widget host(AppDatabase db, NotificationService service, Widget page,
-        {double textScale = 1, Brightness brightness = Brightness.light}) =>
-    MultiProvider(
-      key: UniqueKey(),
-      providers: [ChangeNotifierProvider.value(value: db), Provider.value(value: service)],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(brightness),
-        builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
-        home: page,
-      ),
-    );
+Widget host(
+  AppDatabase db,
+  NotificationService service,
+  Widget page, {
+  double textScale = 1,
+  Brightness brightness = Brightness.light,
+  bool still = false,
+}) => MultiProvider(
+  key: UniqueKey(),
+  providers: [
+    ChangeNotifierProvider.value(value: db),
+    Provider.value(value: service),
+  ],
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(brightness),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale), disableAnimations: still),
+      child: child!,
+    ),
+    home: page,
+  ),
+);
 
-/// Records with long names, as they turn up in real life.
 Future<AppDatabase> filledPhone() async {
   final db = await signedInPhone();
   final reminders = RemindersController(db);
@@ -41,15 +51,18 @@ Future<AppDatabase> filledPhone() async {
 
   final now = dateOnly(DateTime.now());
   Future<void> habit(String name, String goal, int days, bool Function(int ago) done) => db.habits.save({
-        'name': name,
-        'goal': goal,
-        'duration': 60,
-        'unit': 'Days',
-        'start_date': dateKey(addDays(now, -days)),
-        'checkins': [for (var i = days; i >= 0; i--) if (done(i)) dateKey(addDays(now, -i))],
-        'streak': 0,
-        'created_at': '2026-01-01T00:00:00.$days',
-      });
+    'name': name,
+    'goal': goal,
+    'duration': 60,
+    'unit': 'Days',
+    'start_date': dateKey(addDays(now, -days)),
+    'checkins': [
+      for (var i = days; i >= 0; i--)
+        if (done(i)) dateKey(addDays(now, -i)),
+    ],
+    'streak': 0,
+    'created_at': '2026-01-01T00:00:00.$days',
+  });
   await habit('Read for 20 minutes', 'Finish one book a month', 200, (i) => i % 9 != 4);
   await habit('Walk before breakfast', '', 90, (i) => i > 0 && i % 4 != 0);
   await habit('Practise the guitar', 'Play at the family gathering', 40, (i) => i > 5);
@@ -60,7 +73,9 @@ Future<AppDatabase> filledPhone() async {
     'description': 'Finish without walking, at the city run in January.',
     'category': 'Health',
     'deadline': dateKey(addDays(now, 5)),
-    'steps': [for (final t in ['Run 3 km without a break', 'Run 5 km twice a week for a month', 'Register']) {'text': t}],
+    'steps': [
+      for (final t in ['Run 3 km without a break', 'Run 5 km twice a week for a month', 'Register']) {'text': t},
+    ],
   });
   await goals.setStep('${race['id']}', '${stepsOf(race).first['id']}', done: true);
   await goals.add({
@@ -69,7 +84,9 @@ Future<AppDatabase> filledPhone() async {
     'deadline': dateKey(addDays(now, -3)),
     'target': 240000,
     'current': 91500,
-    'steps': [{'text': 'Open a separate account'}],
+    'steps': [
+      {'text': 'Open a separate account'},
+    ],
   });
   await goals.add({'title': 'Learn basic Spanish', 'category': 'Learning', 'target': 50, 'current': 50});
   return db;
@@ -80,20 +97,18 @@ void main() {
   late FakePlatform platform;
   late NotificationService service;
 
-  Future<void> open(WidgetTester tester, Widget page, {bool filled = false}) async {
+  Future<void> open(WidgetTester tester, Widget page, {bool filled = false, bool still = false}) async {
     tester.view
       ..physicalSize = const Size(412, 915)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     db = (await tester.runAsync(filled ? filledPhone : signedInPhone))!;
     platform = FakePlatform();
-    // Its futures belong to the zone it is made in.
     service = (await tester.runAsync(() async => NotificationService(db, platform: platform)))!;
-    await tester.pumpWidget(host(db, service, page));
+    await tester.pumpWidget(host(db, service, page, still: still));
     await tester.pumpAndSettle();
   }
 
-  /// Lets storage finish, then the screen.
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 3; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -136,8 +151,15 @@ void main() {
     await tap(tester, find.text('Wed'));
     await tap(tester, find.text('Save'));
     final saved = db.reminders.all().single;
-    expect([saved['mode'], saved['time'], saved['days'], saved['enabled']],
-        ['daily', '09:00', [0, 2], false]);
+    expect(
+      [saved['mode'], saved['time'], saved['days'], saved['enabled']],
+      [
+        'daily',
+        '09:00',
+        [0, 2],
+        false,
+      ],
+    );
     expect(find.text('Mon, Wed at 9:00 AM · off'), findsOneWidget);
 
     await tap(tester, find.text('Stretch'));
@@ -147,38 +169,68 @@ void main() {
     expect(find.text('Stretch'), findsOneWidget);
   });
 
-  testWidgets('habits: add, check in, fill in a past day, edit, restart, delete and undo', (tester) async {
+  Future<void> moved(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('habits: add, check in, skip, fill in a past day, edit, delete and undo', (tester) async {
     await open(tester, const HabitsPage());
     await tap(tester, find.widgetWithText(FilledButton, 'Add habit'));
     await tap(tester, find.widgetWithText(FilledButton, 'Add habit').last);
     expect(find.text('Give the habit a name.'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Read');
+    await tap(tester, find.text('Evening'));
     await tap(tester, find.widgetWithText(FilledButton, 'Add habit').last);
-    expect(find.text('0 of 1 done today'), findsOneWidget);
+    expect(find.text('1 left today'), findsOneWidget);
+    expect(find.text('Evening'), findsOneWidget);
 
-    await tap(tester, find.byTooltip('Check in for today: Read'));
-    expect(find.text('1 of 1 done today'), findsOneWidget);
+    await tester.tap(find.byTooltip('Check in for today: Read'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(find.text('All done for today'), findsOneWidget);
+    expect(find.text('Done today'), findsNothing, reason: 'it stays where it was until the check is drawn');
+    await moved(tester);
+    expect(find.text('Done today'), findsOneWidget);
     expect(find.text('1 day in a row'), findsOneWidget);
     await tap(tester, find.byTooltip('Undo today\'s check-in: Read'));
-    expect(find.text('0 of 1 done today'), findsOneWidget);
+    expect(find.text('1 left today'), findsOneWidget, reason: 'a slip is undone without a question');
 
     await tap(tester, find.text('Read'));
-    await tap(tester, find.text('Check in for today'));
-    expect(find.text('Checked in today'), findsOneWidget);
+    await tap(tester, find.text('Skip today'));
+    expect(find.text('Skip today?'), findsOneWidget);
+    await tap(tester, find.text('Keep it'));
+    expect(db.habits.all().single['skips'] ?? [], isEmpty);
+    await tap(tester, find.text('Skip today'));
+    await tap(tester, find.text('Skip today').last);
+    expect(db.habits.all().single['skips'], [today()]);
+    await tap(tester, find.text('Undo skip'));
+
+    await tap(tester, find.byTooltip('Check in for today: Read'));
     final yesterday = addDays(dateOnly(DateTime.now()), -1);
     await tap(tester, find.textContaining('\n${yesterday.day}'));
     expect(db.habits.all().single['checkins'], [dateKey(yesterday), today()]);
     expect(find.text('2 days'), findsNWidgets(2), reason: 'current and best streak');
 
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 600));
     await tap(tester, find.byTooltip('Edit habit'));
     await tester.enterText(find.byType(TextField).first, 'Read more');
+    await tap(tester, find.text('Mon'));
+    await tap(tester, find.text('Sat'));
+    await tap(tester, find.text('Choose a time'));
+    await tap(tester, find.text('OK'));
     await tap(tester, find.text('Save'));
     expect(find.text('Read more'), findsOneWidget);
-
-    await tap(tester, find.byTooltip('More'));
-    await tap(tester, find.text('Restart from today'));
-    await tap(tester, find.text('Restart'));
-    expect(db.habits.all().single['checkins'], [today()]);
+    expect(find.text('Mon, Sat, evening, reminder at 8:00 PM'), findsOneWidget);
+    final saved = db.habits.all().single;
+    expect(
+      [saved['days'], saved['time_of_day'], saved['reminder_time']],
+      [
+        [0, 5],
+        'evening',
+        '20:00',
+      ],
+    );
 
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Delete'));
@@ -187,18 +239,144 @@ void main() {
     expect(find.text('Read more'), findsOneWidget);
   });
 
+  Future<void> addHabit(WidgetTester tester, int days, {bool checkedToday = false}) async {
+    final now = dateOnly(DateTime.now());
+    await tester.runAsync(
+      () => db.habits.save({
+        'name': 'Read',
+        'goal': 'Finish one book a month',
+        'start_date': dateKey(addDays(now, -days)),
+        'checkins': [for (var i = days; i > 0; i--) dateKey(addDays(now, -i)), if (checkedToday) dateKey(now)],
+        'created_at': '2026-01-01T00:00:00',
+      }),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('what is at stake is shown before a streak is broken', (tester) async {
+    await open(tester, const HabitsPage());
+    await addHabit(tester, 11, checkedToday: true);
+    final button = find.byTooltip('Undo today\'s check-in: Read');
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Undo today\'s check-in?'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('Why it matters: Finish one book a month'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Keep it'));
+    expect(db.habits.all().single['checkins'], hasLength(12));
+
+    await tap(tester, button);
+    await tap(tester, find.text('Undo check-in'));
+    expect(db.habits.all().single['checkins'], hasLength(11));
+
+    await tap(tester, find.text('Read'));
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Delete'));
+    expect(find.text('Delete Read?'), findsOneWidget);
+    await tap(tester, find.text('Keep it'));
+    expect(db.habits.all(), hasLength(1));
+  });
+
+  testWidgets('a milestone is celebrated once, also without motion', (tester) async {
+    await open(tester, const HabitsPage(), still: true);
+    await addHabit(tester, 6);
+    await tester.tap(find.byTooltip('Check in for today: Read'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(find.text('That is 7 days in a row, and 7 check-ins in all.'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(NumberRing), matching: find.text('7')),
+      findsOneWidget,
+      reason: 'the end is shown at once',
+    );
+    await tap(tester, find.text('Carry on'));
+    await moved(tester);
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('goals: the next step, quarters, what is at stake and completion', (tester) async {
+    await open(tester, const GoalsPage());
+    final now = dateOnly(DateTime.now());
+    await tester.runAsync(
+      () => db.goals.save({
+        'title': 'Learn Rust',
+        'why': 'Build my own tools',
+        'category': 'Learning',
+        'deadline': dateKey(addDays(now, 1)),
+        'steps': [
+          for (final (i, t) in ['Book', 'Exercises', 'Project', 'Review'].indexed)
+            {'id': '$i', 'text': t, 'done': i < 2},
+        ],
+        'target': 0,
+        'current': 0,
+        'created_at': '${dateKey(addDays(now, -34))}T09:00:00',
+      }),
+    );
+    await tester.pumpAndSettle();
+    Json goal() => db.goals.all().single;
+    expect(find.text('Next: Project'), findsOneWidget);
+    await tap(tester, find.text('Learn Rust'));
+    expect(find.text('Build my own tools'), findsOneWidget);
+    expect(find.textContaining('2 of 4 steps done, and 34 of 35 days have passed.'), findsOneWidget);
+
+    await tap(tester, find.text('Add a smaller step'));
+    await tester.enterText(find.byType(TextField).last, 'Pick a project');
+    await tap(tester, find.text('Save'));
+    expect(nextStep(goal()).text, 'Pick a project');
+    await tap(tester, find.byTooltip('Tick step: Pick a project'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Tick step: Project'));
+    expect(find.text('80% of the way. 4 of 5 steps done in 34 days.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tap(tester, find.text('Book'));
+    expect(find.text('Untick this step?'), findsOneWidget);
+    expect(find.text('Why it matters: Build my own tools'), findsOneWidget);
+    await tap(tester, find.text('Keep it'));
+    expect(goalPercent(goal()), 80);
+
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 900));
+    await tap(tester, find.byTooltip('Edit goal'));
+    await tap(tester, find.byTooltip('Remove deadline'));
+    await tap(tester, find.text('Save'));
+    expect(find.text('Remove the date?'), findsOneWidget);
+    await tap(tester, find.text('Keep it'));
+    await tap(tester, find.text('Save'));
+    expect(goal()['deadline'], dateKey(addDays(now, 1)));
+
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 900));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Delete goal'));
+    expect(find.text('Give up Learn Rust?'), findsOneWidget);
+    await tap(tester, find.text('Keep it'));
+
+    await tap(tester, find.byTooltip('Tick step: Review'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('5 of 5 steps done in 34 days.'), findsOneWidget);
+    await tap(tester, find.text('Carry on'));
+    expect(isComplete(goal()), isTrue);
+  });
+
   testWidgets('goals: add, steps, filter, delete and undo', (tester) async {
     await open(tester, const GoalsPage());
     await tap(tester, find.widgetWithText(FilledButton, 'Add goal'));
     await tester.enterText(find.byType(TextField).at(0), 'Learn Rust');
-    await tester.enterText(find.byType(TextField).at(2), 'Book\n\nExercises\nProject');
+    await tester.enterText(find.byType(TextField).at(3), 'Book\n\nExercises\nProject');
     await tap(tester, find.text('Learning'));
     await tap(tester, find.widgetWithText(FilledButton, 'Add goal').last);
     expect(find.text('Learning · 0 of 3 steps'), findsOneWidget);
 
     await tap(tester, find.text('Learn Rust'));
     List<String> steps() => [for (final s in stepsOf(db.goals.all().single)) '${s['text']}'];
-    await tap(tester, find.text('Book'));
+    await tap(tester, find.widgetWithText(CheckboxListTile, 'Book'));
     expect(find.text('33%'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Review');
     await tap(tester, find.byTooltip('Add step'));
@@ -225,15 +403,18 @@ void main() {
 
     final inSheet = find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField));
     await tap(tester, find.byTooltip('Edit goal'));
-    await tester.enterText(inSheet.at(2), '1,200');
+    await tester.enterText(inSheet.at(3), '1,200');
     await tester.pump();
-    await tester.enterText(inSheet.at(3), '300');
+    await tester.enterText(inSheet.at(4), '300');
     await tap(tester, find.text('Save'));
-    await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 600));
     await tester.pumpAndSettle();
     expect(find.text('300 of 1,200'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '1200');
     await tap(tester, find.text('Update'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Carry on'));
     expect(find.text('100%'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
 

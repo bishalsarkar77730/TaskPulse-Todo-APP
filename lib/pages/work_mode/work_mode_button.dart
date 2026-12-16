@@ -1,12 +1,10 @@
-/// The one tap: Work mode in an app bar.
-library;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import 'end_early_page.dart';
 import 'labels.dart';
 import 'summary.dart';
 import 'work_mode_page.dart';
@@ -21,18 +19,23 @@ class WorkModeButton extends StatelessWidget {
     if (work.needsAttention) return _openPage(context);
     if (!work.isOn) return _start(context, work);
     final scheduled = work.active!.scheduled, name = work.active!.mode.name;
-    await work.stop();
-    if (!context.mounted || work.summary != null) return; // the summary says it
+    if (!await endWorkMode(context, work)) return;
+    if (!context.mounted || work.summary != null) return;
     notify(context, scheduled ? '$name is off until its next scheduled time' : '$name is off');
   }
 
   static Future<void> _start(BuildContext context, WorkMode work, [FocusMode? mode]) async {
+    if (work.isOn && !await endWorkMode(context, work)) return;
     final result = await work.start(mode: mode);
     if (!context.mounted) return;
     if (result == StartResult.on) {
       final until = '${work.active?.mode.name} is on until ${clock(work.endsAt ?? work.now())}';
-      notify(context, work.isAndroid ? until : '$until. This iPhone\'s apps are not silenced: use Focus for that.',
-          action: 'Settings', onAction: () => _openPage(context));
+      notify(
+        context,
+        work.isAndroid ? until : '$until. This iPhone\'s apps are not silenced: use Focus for that.',
+        action: 'Settings',
+        onAction: () => _openPage(context),
+      );
       return;
     }
     if (result == StartResult.timePassed) {
@@ -42,8 +45,12 @@ class WorkModeButton extends StatelessWidget {
   }
 
   static Future<void> _pick(BuildContext context, WorkMode work) async {
-    final picked = await showFormSheet<({FocusMode? mode})>(context, title: 'Turn on', builder: (context) => [
-          RowGroup(children: [
+    final picked = await showFormSheet<({FocusMode? mode})>(
+      context,
+      title: 'Turn on',
+      builder: (context) => [
+        RowGroup(
+          children: [
             for (final m in work.modes)
               ListTile(
                 title: Text(m.name),
@@ -51,10 +58,12 @@ class WorkModeButton extends StatelessWidget {
                 trailing: m.id == work.mode.id ? Icon(Icons.check, color: context.colors.accent) : null,
                 onTap: () => Navigator.pop(context, (mode: m)),
               ),
-          ]),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: () => Navigator.pop(context, (mode: null)), child: const Text('Work mode settings')),
-        ]);
+          ],
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(onPressed: () => Navigator.pop(context, (mode: null)), child: const Text('Work mode settings')),
+      ],
+    );
     if (picked == null || !context.mounted) return;
     picked.mode == null ? _openPage(context) : await _start(context, work, picked.mode);
   }
@@ -89,7 +98,7 @@ class WorkModeButton extends StatelessWidget {
           onLongPressHint: 'choose a mode',
           child: Tooltip(
             message: tooltip,
-            triggerMode: TooltipTriggerMode.manual, // a long press picks a mode
+            triggerMode: TooltipTriggerMode.manual,
             child: InkWell(
               borderRadius: BorderRadius.circular(24),
               onTap: () => _tap(context, work),
@@ -108,22 +117,26 @@ class WorkModeButton extends StatelessWidget {
                             border: Border.all(color: color),
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-                            Icon(
-                              attention
-                                  ? Icons.warning_amber
-                                  : resting
-                                      ? Icons.coffee_outlined
-                                      : Icons.work,
-                              size: 17,
-                              color: color,
-                            ),
-                            Text(
-                              left,
-                              textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text),
-                            ),
-                          ]),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              Icon(
+                                attention
+                                    ? Icons.warning_amber
+                                    : resting
+                                    ? Icons.coffee_outlined
+                                    : Icons.work,
+                                size: 17,
+                                color: color,
+                              ),
+                              Text(
+                                left,
+                                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
               ),

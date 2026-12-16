@@ -1,46 +1,43 @@
-/// Notes. A record has `id`, `title`, `content` (rich-text HTML), `is_sticky`
-/// and sometimes `geometry`. The last two describe the note's window on the
-/// computer; the phone only keeps them.
-library;
-
 import '../models/database.dart';
 import '../models/merge.dart';
 import '../models/repository.dart';
+import 'cache.dart';
 import 'note_html.dart';
 
 class NotesController {
   NotesController(this.db);
   final AppDatabase db;
 
-  final _texts = <String, (Object?, String)>{};
+  static const _longWords = 8000;
+  final _words = <String, (String, String)>{}, _previews = <String, (String, String)>{};
 
-  /// Most recently edited first.
-  List<Json> all() =>
-      db.notes.all()..sort((a, b) => '${b['updated_at'] ?? ''}'.compareTo('${a['updated_at'] ?? ''}'));
+  List<(String, String)> _stamps() =>
+      db.cached('notes', () => db.notes.stamps().toList()..sort((a, b) => b.$2.compareTo(a.$2)));
 
-  List<Json> search(String query) {
-    final words = query.trim().toLowerCase();
-    final notes = all();
-    if (words.isEmpty) return notes;
-    return [
-      for (final n in notes)
-        if ('${n['title'] ?? ''}'.toLowerCase().contains(words) || textOf(n).toLowerCase().contains(words)) n
-    ];
+  List<String> ids() => [for (final (id, _) in _stamps()) id];
+
+  Iterable<String?> scan(String query) sync* {
+    final wanted = query.trim().toLowerCase();
+    for (final (id, stamp) in _stamps()) {
+      yield _wordsOf(id, stamp).contains(wanted) ? id : null;
+    }
   }
 
-  /// The note's words, remembered until it changes.
-  String textOf(Json note) {
-    final id = '${note['id']}', content = note['content'];
-    final known = _texts[id];
-    if (known != null && known.$1 == content) return known.$2;
-    final text = plainText(content);
-    _texts[id] = (content, text);
-    return text;
+  String _wordsOf(String id, String stamp) {
+    if (_words[id] case (final known, final words) when known == stamp && stamp.isNotEmpty) return words;
+    final note = db.notes.get(id);
+    if (note == null) return '';
+    final words = '${note['title'] ?? ''}\n\n${plainText(note['content'])}'.toLowerCase();
+    words.length > _longWords ? _words.remove(id) : _words[id] = (stamp, words);
+    return words;
   }
 
-  String preview(Json note, {int length = 160}) {
-    final text = textOf(note).replaceAll('\n', ' ');
-    return text.length <= length ? text : '${String.fromCharCodes(text.runes.take(length)).trimRight()}…';
+  String preview(Json note) {
+    final id = '${note['id']}', stamp = '${note['updated_at'] ?? ''}';
+    if (_previews[id] case (final known, final preview) when known == stamp && stamp.isNotEmpty) return preview;
+    final preview = previewText(note['content']);
+    _previews[id] = (stamp, preview);
+    return preview;
   }
 
   static String displayTitle(Json note) {
@@ -48,11 +45,8 @@ class NotesController {
     return title.isEmpty ? 'Untitled note' : title;
   }
 
-  /// A new note. It isn't stored before something is written: [save] does that.
   static Json draft() => {'id': newId(), 'title': '', 'content': '', 'is_sticky': false};
 
-  /// Changes the title and/or content of the note as it is now. If another
-  /// device deleted [note] meanwhile, what was written here brings it back.
   Future<Json> save(Json note, {String? title, String? content}) {
     final record = {...(db.notes.get('${note['id']}') ?? note)};
     if (title != null) record['title'] = title;
@@ -61,10 +55,8 @@ class NotesController {
     return db.notes.save(record);
   }
 
-  /// Moves the note to Recently deleted.
   Future<void> delete(String id) => db.notes.delete(id);
 
-  /// Undoes [delete].
   Future<void> restore(String id) async {
     for (final item in db.trash.all()) {
       if (item['type'] == 'note' && (item['payload'] as Map?)?['id'] == id) {
