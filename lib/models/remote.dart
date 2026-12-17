@@ -1,4 +1,7 @@
-import 'package:mongo_dart/mongo_dart.dart' show Db, FindOptions;
+import 'dart:async';
+import 'dart:io';
+
+import 'package:mongo_dart/mongo_dart.dart' show ConnectionException, Db, FindOptions, MongoDartError;
 
 import 'merge.dart';
 
@@ -23,6 +26,45 @@ class RemoteException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+typedef SyncProblem = ({bool offline, String message});
+
+const _lostConnection = ['No master connection', 'wrong state', 'DB is not open', 'Invalid Connection manager'];
+
+SyncProblem problemOf(Object error, {required bool connected}) {
+  const offline = (
+    offline: true,
+    message: 'Couldn\'t reach your database. Changes are kept on this phone and sync later.',
+  );
+  if (error is RemoteException) return (offline: false, message: error.message);
+  if (error is IOException || error is TimeoutException || error is ConnectionException) return offline;
+  if (error is MongoDartError) {
+    if (error.mongoCode == 18 || RegExp('auth', caseSensitive: false).hasMatch(error.message)) {
+      return (
+        offline: false,
+        message:
+            'Your database refused the sign-in. Check the user name and password in its connection string. '
+            'Changes are kept on this phone.',
+      );
+    }
+    if (_lostConnection.any(error.message.contains)) return offline;
+  }
+  if (!connected) return offline;
+  return (
+    offline: false,
+    message:
+        'Your database is connected, but some changes couldn\'t be synced. '
+        'They are kept on this phone and TaskPulse will try again.',
+  );
+}
+
+String withoutSecrets(Object error) {
+  final text = '$error'
+      .replaceAll(RegExp(r'//[^/\s]*@'), '//')
+      .replaceAll(RegExp(r'[\w-]+(\.[\w-]+)+'), '<address>')
+      .replaceAll(RegExp(r'\s+'), ' ');
+  return text.length > 200 ? text.substring(0, 200) : text;
 }
 
 String withDatabase(String uri) {
@@ -86,7 +128,7 @@ class MongoRemote implements Remote {
             for (final item in items.skip(i).take(200))
               {
                 'updateOne': <String, Object>{
-                  'filter': item.where,
+                  'filter': <String, Object>{for (final e in item.where.entries) e.key: e.value as Object},
                   'update': <String, Object>{r'$set': item.set},
                   'upsert': true,
                 },

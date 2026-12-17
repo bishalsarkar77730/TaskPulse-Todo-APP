@@ -65,7 +65,8 @@ class PullToRefresh extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: () async {
         final message = await refreshAll(db);
-        if (context.mounted && db.sync.state == SyncState.unreachable) notify(context, message);
+        final failed = const [SyncState.unreachable, SyncState.failed].contains(db.sync.state);
+        if (context.mounted && failed) notify(context, message);
       },
       child: child,
     );

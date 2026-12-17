@@ -389,6 +389,8 @@ void main() {
         100,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.textContaining('A task with quite'));
+      await tester.pumpAndSettle();
       await tester.tapAt(tester.getTopLeft(find.textContaining('A task with quite')) + const Offset(5, 5));
       await tester.settle();
       await tester.touch(find.text('Add subtask'));

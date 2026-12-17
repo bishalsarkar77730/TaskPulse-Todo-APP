@@ -74,7 +74,7 @@ class _Stopped implements Exception {
   const _Stopped();
 }
 
-enum SyncState { none, off, connecting, synced, unreachable }
+enum SyncState { none, off, connecting, synced, unreachable, failed }
 
 class SyncService extends ChangeNotifier {
   SyncService(this._db, this._open);
@@ -195,6 +195,7 @@ class SyncService extends ChangeNotifier {
   Future<void> _run(Future<void> Function(Remote) job) {
     final session = _session;
     return _lane = _lane.then((_) async {
+      var offline = true;
       for (var attempt = 0; attempt < 2; attempt++) {
         if (session != _session || !_active) return;
         final reused = _remote != null;
@@ -216,15 +217,15 @@ class SyncService extends ChangeNotifier {
           return;
         } catch (error) {
           if (session != _session) return;
-          debugPrint('Sync failed: ${error.runtimeType}');
+          debugPrint('Sync failed: ${error.runtimeType} ${withoutSecrets(error)}');
+          final problem = problemOf(error, connected: _remote != null);
           _dropConnection();
-          lastError = error is RemoteException
-              ? error.message
-              : 'Couldn\'t reach your database. Changes are kept on this phone and sync later.';
+          lastError = problem.message;
+          offline = problem.offline;
           if (!reused) break;
         }
       }
-      if (session == _session) _set(SyncState.unreachable);
+      if (session == _session) _set(offline ? SyncState.unreachable : SyncState.failed);
     });
   }
 

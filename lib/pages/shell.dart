@@ -203,4 +203,5 @@ String syncLabel(SyncState state) => switch (state) {
   SyncState.connecting => 'Connecting…',
   SyncState.synced => 'Synced',
   SyncState.unreachable => 'Waiting for your database',
+  SyncState.failed => 'Sync needs attention',
 };

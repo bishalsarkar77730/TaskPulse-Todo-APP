@@ -126,7 +126,8 @@ class _SyncRowsState extends State<_Sync> {
     SyncState.off => 'Changes are saved on this phone only.',
     SyncState.connecting => 'Connecting to your database.',
     SyncState.synced => 'Changes are copied to your database as you make them.',
-    SyncState.unreachable => sync.lastError ?? 'Changes are saved on this phone and sync when your database is back.',
+    SyncState.unreachable ||
+    SyncState.failed => sync.lastError ?? 'Changes are saved on this phone and sync when your database is back.',
   };
 
   static String _when(DateTime time) {
@@ -140,6 +141,7 @@ class _SyncRowsState extends State<_Sync> {
     final (icon, color) = switch (sync.state) {
       SyncState.synced => (Icons.cloud_done_outlined, c.positive),
       SyncState.unreachable => (Icons.cloud_off_outlined, c.warning),
+      SyncState.failed => (Icons.sync_problem_outlined, c.warning),
       SyncState.none => (Icons.smartphone, c.muted),
       _ => (Icons.cloud_outlined, c.muted),
     };
