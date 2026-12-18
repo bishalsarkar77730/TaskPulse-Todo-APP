@@ -10,6 +10,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -19,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,6 +40,7 @@ class SpendActivity : Activity() {
 
     private data class Draft(
         val payment: String, val amount: String, val note: String, val kind: String, val item: String?, val category: String, val account: String,
+        val emi: Boolean = false, val tenure: Int = 12, val custom: String = "", val rate: String = "", val fee: String = "",
     )
 
     private lateinit var amount: EditText
@@ -49,6 +52,15 @@ class SpendActivity : Activity() {
     private var category = ""
     private var payee = ""
     private var account = ""
+    private var notes = listOf<String>()
+    private var suggested: String? = null
+    private var cards = listOf<String>()
+    private var symbol = ""
+    private var emi = false
+    private var tenure = 12
+    private lateinit var custom: EditText
+    private lateinit var rate: EditText
+    private lateinit var fee: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +109,15 @@ class SpendActivity : Activity() {
         amount.setSelection(amount.text.length)
         payee = payment.payee.orEmpty()
         note.setText(saved?.note.orEmpty())
+        notes = form.notes
+        note.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(text: Editable) = showTab()
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+        })
+        note.setOnKeyListener { _, code, event -> code == KeyEvent.KEYCODE_TAB && event.action == KeyEvent.ACTION_DOWN && useSuggestion() }
+        findViewById<View>(R.id.spend_note_tab).setOnClickListener { useSuggestion() }
+        showSaved()
         kind = saved?.kind ?: EXPENSE
         item = form.items.find { it.id == saved?.item && it.kind == kind }
         category = choose(R.id.spend_categories, form.categories, saved?.category ?: form.category) {
@@ -104,10 +125,19 @@ class SpendActivity : Activity() {
             noteError(null)
             hint()
         }
-        account = choose(R.id.spend_accounts, form.accounts, saved?.account ?: form.account) { account = it }
+        account = choose(R.id.spend_accounts, form.accounts, saved?.account ?: form.account) {
+            account = it
+            showCard()
+        }
         findViewById<View>(R.id.spend_from).visibility = if (form.accounts.size < 2) View.GONE else View.VISIBLE
+        cards = form.cards
+        symbol = form.symbol
+        buildEmi(saved)
         amount.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(text: Editable) = compare(form)
+            override fun afterTextChanged(text: Editable) {
+                compare(form)
+                emiLine()
+            }
             override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
         })
@@ -146,6 +176,58 @@ class SpendActivity : Activity() {
     }
 
     private fun plain(amount: Double) = moneyText("", amount).replace(",", "")
+
+    private fun buildEmi(saved: Draft?) {
+        custom = findViewById(R.id.spend_emi_custom)
+        rate = findViewById(R.id.spend_emi_rate)
+        fee = findViewById(R.id.spend_emi_fee)
+        emi = saved?.emi ?: false
+        tenure = if (saved == null) 12 else saved.tenure
+        custom.setText(saved?.custom.orEmpty())
+        rate.setText(saved?.rate.orEmpty())
+        fee.setText(saved?.fee.orEmpty())
+        fill(R.id.spend_pay, listOf(false, true), { if (it) "Convert to EMI" else "Pay in full" }, emi) {
+            emi = it
+            showCard()
+        }
+        fill(R.id.spend_tenure, EMI_TENURES + 0, { if (it == 0) "Custom" else "$it months" }, tenure) {
+            tenure = it
+            showCard()
+        }
+        listOf(custom, rate, fee).forEach {
+            it.addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(text: Editable) = emiLine()
+                override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+            })
+        }
+    }
+
+    private val onCard get() = kind == EXPENSE && account in cards
+
+    private fun showCard() {
+        findViewById<View>(R.id.spend_card).visibility = if (account in cards) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.spend_emi).visibility = if (emi) View.VISIBLE else View.GONE
+        custom.visibility = if (tenure == 0) View.VISIBLE else View.GONE
+        emiError(null)
+        emiLine()
+    }
+
+    private fun months() = if (tenure == 0) monthsOf(custom.text.toString()) else tenure
+
+    private fun emiLine() {
+        if (!::custom.isInitialized) return
+        val principal = amountOf(amount.text.toString())
+        val months = months()
+        val yearly = rateOf(rate.text.toString())
+        findViewById<TextView>(R.id.spend_emi_line).text =
+            if (principal == null || months == null || yearly == null) "" else emiLine(symbol, emiPlan(principal, months, yearly), months)
+    }
+
+    private fun emiError(text: String?) = findViewById<TextView>(R.id.spend_emi_error).run {
+        this.text = text
+        visibility = if (text == null) View.GONE else View.VISIBLE
+    }
 
     private fun choose(id: Int, options: List<String>, chosen: String, onChange: (String) -> Unit): String {
         val first = chosen.takeIf { it in options } ?: options.first()
@@ -202,6 +284,7 @@ class SpendActivity : Activity() {
         val plain = kind == EXPENSE || kind == LENT
         visible(R.id.spend_expense, kind == EXPENSE)
         visible(R.id.spend_noting, plain)
+        visible(R.id.spend_saved_row, kind == EXPENSE)
         visible(R.id.spend_items, !plain)
         say(null)
         noteError(null)
@@ -209,6 +292,7 @@ class SpendActivity : Activity() {
         if (kind == LENT && note.text.isBlank()) note.run { setText(payee); setSelection(text.length) }
         if (kind == EXPENSE && payee.isNotEmpty() && note.text.toString() == payee) note.setText("")
         hint()
+        showCard()
         if (plain) return
         fill(R.id.spend_items, itemsFor(form.items, kind, month), { label(it, form.symbol) }, item) {
             if (month in it.paid) return@fill separately(it, form)
@@ -219,11 +303,75 @@ class SpendActivity : Activity() {
     }
 
     private fun hint() {
-        note.hint = when {
-            kind == LENT -> "Name"
-            category == GENERAL -> "What was it for?"
-            else -> payee.ifEmpty { "Optional" }
+        val (text, real) = noteHint(kind, category, payee, notes)
+        note.hint = text
+        suggested = text.takeIf { real }
+        showTab()
+    }
+
+    private fun showTab() {
+        findViewById<View>(R.id.spend_note_tab).visibility =
+            if (suggested != null && note.text.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun useSuggestion(): Boolean {
+        val text = suggested ?: return false
+        if (note.text.isNotEmpty()) return false
+        fillNote(text)
+        return true
+    }
+
+    private fun fillNote(text: String) {
+        note.setText(text)
+        note.setSelection(note.text.length)
+        noteError(null)
+    }
+
+    private fun showSaved() {
+        val row = findViewById<LinearLayout>(R.id.spend_saved)
+        row.removeAllViews()
+        notes.forEach { saved ->
+            row.addView(
+                chip(row, saved).apply {
+                    setOnClickListener { fillNote(saved) }
+                    setOnLongClickListener { forget(saved).let { true } }
+                },
+            )
         }
+        row.addView(
+            chip(row, "+ Save").apply {
+                contentDescription = "Save this description"
+                setOnClickListener { keepNote() }
+            },
+        )
+    }
+
+    private fun chip(row: LinearLayout, text: String) =
+        (layoutInflater.inflate(R.layout.spend_saved_chip, row, false) as TextView).also { it.text = text }
+
+    private fun keepNote() {
+        val text = note.text.toString().trim()
+        val problem = when {
+            text.isEmpty() -> "Type a description first, then save it."
+            hasNote(notes, text) -> "\"$text\" is saved already."
+            notes.size >= SAVED_NOTES_MOST -> "You can keep up to $SAVED_NOTES_MOST descriptions. Remove one first."
+            else -> null
+        }
+        if (problem != null) return Toast.makeText(this, problem, Toast.LENGTH_SHORT).show()
+        editNotes(ADD_NOTE, text)
+    }
+
+    private fun forget(saved: String) {
+        AlertDialog.Builder(this).setTitle("Remove \"$saved\"?")
+            .setMessage("It goes from your saved descriptions. What you noted before stays as it is.")
+            .setPositiveButton("Remove") { _, _ -> editNotes(REMOVE_NOTE, saved) }
+            .setNegativeButton("Keep", null).show()
+    }
+
+    private fun editNotes(op: String, text: String) {
+        notes = SpendStore.editNote(op, text)
+        showSaved()
+        hint()
     }
 
     private fun separately(paid: SpendItem, form: SpendForm) {
@@ -283,10 +431,25 @@ class SpendActivity : Activity() {
         if (value == null) return amount.requestFocus().let { reveal(amountError) }
         if (problem != null) return note.requestFocus().let { revealNote() }
         if (kind != EXPENSE && kind != LENT && item == null) return say("Choose one of them.")
+        val split = onCard && emi
+        val months = if (split) months() else 0
+        val yearly = if (split) rateOf(rate.text.toString()) else 0.0
+        val charge = if (split) feeOf(fee.text.toString()) else 0.0
+        val emiProblem = when {
+            months == null -> "Choose 1 to 60 months."
+            yearly == null -> "Enter an interest rate from 0 to 100."
+            charge == null -> "Enter a fee of zero or more."
+            else -> null
+        }
+        emiError(emiProblem)
+        if (emiProblem != null) return reveal(findViewById(R.id.spend_emi_error))
         val id = payment.id
         SpendStore.note(
             payment,
-            SpendOp(id, payment.user, payment.at, value, if (kind == EXPENSE) category else "", account, item?.name ?: about.ifEmpty { payee }, kind, item?.id.orEmpty()),
+            SpendOp(
+                id, payment.user, payment.at, value, if (kind == EXPENSE) category else "", account,
+                item?.name ?: about.ifEmpty { suggested ?: payee }, kind, item?.id.orEmpty(), months ?: 0, yearly ?: 0.0, charge ?: 0.0,
+            ),
         )
     }
 
@@ -318,7 +481,10 @@ class SpendActivity : Activity() {
     private fun keepDraft() {
         val payment = payment ?: return
         if (::amount.isInitialized) {
-            draft = Draft(payment.id, amount.text.toString(), note.text.toString(), kind, item?.id, category, account)
+            draft = Draft(
+                payment.id, amount.text.toString(), note.text.toString(), kind, item?.id, category, account,
+                emi, tenure, custom.text.toString(), rate.text.toString(), fee.text.toString(),
+            )
         }
     }
 

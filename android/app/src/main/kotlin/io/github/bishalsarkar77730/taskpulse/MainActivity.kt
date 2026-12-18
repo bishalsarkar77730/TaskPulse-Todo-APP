@@ -11,6 +11,7 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     var work: WorkChannel? = null
+    var sms: SmsChannel? = null
 
     override fun provideFlutterEngine(context: Context): FlutterEngine = EngineHost.engineFor(this)
 
@@ -59,7 +60,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (work?.onPermissionsResult(requestCode, grantResults) != true) {
+        if (work?.onPermissionsResult(requestCode, grantResults) != true && sms?.onPermissionsResult(requestCode, grantResults) != true) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
     }

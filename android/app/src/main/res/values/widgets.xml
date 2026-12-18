@@ -11,9 +11,12 @@
     <string name="widget_today">Today</string>
     <string name="widget_today_about">Today\'s tasks. Tick them off from the home screen.</string>
     <string name="widget_quick_add">Quick add</string>
-    <string name="widget_quick_add_about">Add a task, an expense or a note with one tap.</string>
+    <string name="widget_quick_add_about">Add a task, an expense or a note with one tap, or say a task out loud.</string>
     <string name="widget_work">Work mode</string>
     <string name="widget_work_about">Turn Work mode on and off.</string>
+    <string name="widget_money">Money</string>
+    <string name="widget_money_about">What you spent today and what is left of this month\'s budget.</string>
+    <string name="voice_task">Voice</string>
     <string name="add_task">Add task</string>
     <string name="add_expense">Add expense</string>
     <string name="new_note">New note</string>

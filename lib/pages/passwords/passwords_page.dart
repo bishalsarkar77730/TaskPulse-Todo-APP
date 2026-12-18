@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/cache.dart';
+import '../../controllers/password_health.dart';
 import '../../controllers/vault.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
@@ -40,6 +41,7 @@ class _EntryList extends StatefulWidget {
 
 class _EntryListState extends State<_EntryList> {
   final _search = TextEditingController();
+  PasswordFlag? _only;
 
   @override
   void dispose() {
@@ -59,8 +61,12 @@ class _EntryListState extends State<_EntryList> {
   @override
   Widget build(BuildContext context) {
     final vault = widget.vault, words = _search.text.trim();
-    final entries = context.read<AppDatabase>().cached(('passwords', words), () => vault.entries(words));
-    final none = entries.isEmpty && words.isEmpty;
+    final db = context.read<AppDatabase>();
+    final health = db.cached(('password_health',), vault.health);
+    final only = _only;
+    final found = db.cached(('passwords', words), () => vault.entries(words));
+    final entries = only == null ? found : [...found.where((e) => health['${e['id']}']?.contains(only) ?? false)];
+    final none = found.isEmpty && words.isEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Passwords'),
@@ -83,12 +89,27 @@ class _EntryListState extends State<_EntryList> {
             padding: pagePadding + EdgeInsets.symmetric(horizontal: side),
             itemCount: entries.isEmpty ? 2 : entries.length + 1,
             itemBuilder: (context, i) {
-              if (i == 0) return none ? const SizedBox() : _searchField();
+              if (i == 0) {
+                return none
+                    ? const SizedBox()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [_healthCard(context, healthCounts(health)), _searchField()],
+                      );
+              }
               if (none) {
                 return const EmptyState(
                   icon: Icons.key_outlined,
                   title: 'No passwords saved',
                   message: 'Add your first login. Its password is encrypted before it is saved.',
+                );
+              }
+              if (entries.isEmpty && only != null) {
+                return EmptyState(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Nothing to fix here',
+                  message: 'No ${only.label.toLowerCase()} passwords match.',
+                  action: TextButton(onPressed: () => setState(() => _only = null), child: const Text('Show all')),
                 );
               }
               if (entries.isEmpty) {
@@ -98,7 +119,8 @@ class _EntryListState extends State<_EntryList> {
                   message: 'Try a different service, username or website.',
                 );
               }
-              return _row(context, entries[i - 1]);
+              final entry = entries[i - 1];
+              return _row(context, entry, health['${entry['id']}'] ?? const {});
             },
           );
         },
@@ -130,14 +152,84 @@ class _EntryListState extends State<_EntryList> {
     ),
   );
 
-  Widget _row(BuildContext context, Json entry) => Padding(
+  Widget _healthCard(BuildContext context, Map<PasswordFlag, int> counts) {
+    final c = context.colors, problems = counts.values.any((n) => n > 0);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    problems ? Icons.shield_outlined : Icons.verified_user_outlined,
+                    size: 20,
+                    color: problems ? c.warning : c.positive,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Password health', style: context.text.titleMedium)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                problems ? healthSummary(counts) : 'No reused, weak or old passwords.',
+                style: context.text.bodyMedium?.copyWith(color: c.muted),
+              ),
+              if (problems) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final flag in PasswordFlag.values)
+                      if ((counts[flag] ?? 0) > 0 || _only == flag)
+                        FilterChip(
+                          label: Text('${flag.label} ${counts[flag] ?? 0}'),
+                          tooltip: 'Show only ${flag.label.toLowerCase()} passwords',
+                          selected: _only == flag,
+                          onSelected: (on) {
+                            widget.vault.touch();
+                            setState(() => _only = on ? flag : null);
+                          },
+                        ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, Json entry, Set<PasswordFlag> flags) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Card(
       child: ListTile(
         contentPadding: const EdgeInsets.only(left: 14, right: 4),
         title: Text('${entry['service']}', maxLines: 1, overflow: TextOverflow.ellipsis),
         titleTextStyle: context.text.titleMedium,
-        subtitle: Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: flags.isEmpty
+            ? Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final flag in PasswordFlag.values)
+                        if (flags.contains(flag))
+                          Tag(flag.label, tone: flag == PasswordFlag.old ? Tone.warning : Tone.negative),
+                    ],
+                  ),
+                ],
+              ),
         subtitleTextStyle: context.text.bodyMedium?.copyWith(color: context.colors.muted),
         trailing: IconButton(
           tooltip: 'Copy password',

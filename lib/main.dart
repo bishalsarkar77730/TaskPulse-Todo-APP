@@ -180,6 +180,7 @@ class _TaskPulseAppState extends State<TaskPulseApp> with WidgetsBindingObserver
       ChangeNotifierProvider.value(value: _vault),
       ChangeNotifierProvider.value(value: _work),
       ChangeNotifierProvider.value(value: _services.spending),
+      ChangeNotifierProvider.value(value: _services.sms),
       Provider.value(value: _services.notifications),
     ],
     child: Builder(

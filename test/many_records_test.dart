@@ -289,6 +289,8 @@ void main() {
         ..writeln('| Search notes, longest block | $notes | | | |');
     });
 
+    await tester.runAsync(() => db.setSetting('finance_summary_seen', '9999-12'));
+    await tester.runAsync(() => db.setSetting('weekly_review_done', '9999-W52'));
     await tester.measure('App, Today in front', db, const Shell(), most: most);
     for (final tab in ['Calendar', 'Money', 'Notes', 'More', 'Today']) {
       await tester.tap(find.text(tab).last);

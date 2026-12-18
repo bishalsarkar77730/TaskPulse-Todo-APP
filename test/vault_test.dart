@@ -94,6 +94,7 @@ void main() {
       'password',
       'notes',
       'created_at',
+      'password_changed_at',
       'user_id',
       'updated_at',
     });

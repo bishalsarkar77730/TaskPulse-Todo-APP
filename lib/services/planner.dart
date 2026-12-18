@@ -12,7 +12,7 @@ const reservedForTimes = 20;
 
 const _horizonDays = 60;
 
-enum PlannedKind { task, daily, interval, habit }
+enum PlannedKind { task, daily, interval, habit, money, special }
 
 class Planned {
   Planned(this.kind, String source, this.at, this.title, this.body) : id = _hash('${kind.name}/$source') & 0x7fffffff;

@@ -9,10 +9,12 @@ import '../../controllers/tasks.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
+import '../reminders/special_dates.dart';
 import '../today/add_task_sheet.dart';
 import '../today/task_list.dart';
 import '../../widgets/refresh.dart';
 import '../../widgets/widgets.dart';
+import 'money_days.dart';
 import 'month_grid.dart';
 
 class CalendarPage extends StatefulWidget {
@@ -87,6 +89,7 @@ class _CalendarPageState extends State<CalendarPage> {
               'grid',
               month,
             ), () => tasks.statusesBetween(MonthGrid.firstDay(month), MonthGrid.lastDay(month))),
+            money: moneyEventsFor(db, month).keys.toSet(),
             onSelect: _select,
           );
         },
@@ -121,6 +124,8 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
       ),
       const SizedBox(height: 10),
+      SpecialDatesDay(_day),
+      MoneyDayList(_day, padding: inset),
       taskRows(
         context,
         date: date,
@@ -144,6 +149,7 @@ class _CalendarPageState extends State<CalendarPage> {
           semanticsLabel: DateFormat('MMMM yyyy').format(_month),
         ),
         actions: [
+          const ShowMoneyButton(),
           IconButton(
             tooltip: 'Previous month',
             icon: const Icon(Icons.chevron_left),

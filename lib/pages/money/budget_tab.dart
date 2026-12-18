@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../controllers/finance.dart';
+import '../../controllers/money_insights.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/merge.dart';
@@ -8,6 +9,7 @@ import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'form.dart';
 import 'note_spending_page.dart';
+import 'sms_debits.dart';
 
 class BudgetTab extends StatelessWidget {
   const BudgetTab(this.fin, this.month, {super.key});
@@ -35,9 +37,14 @@ class BudgetTab extends StatelessWidget {
             ),
           ],
         ),
-        if (NoteSpendingRow.isShown(context)) ...[
+        if (NoteSpendingRow.isShown(context) || ReadSmsRow.isShown(context)) ...[
           const SectionTitle('Payments'),
-          const RowGroup(children: [NoteSpendingRow()]),
+          RowGroup(
+            children: [
+              if (NoteSpendingRow.isShown(context)) const NoteSpendingRow(),
+              if (ReadSmsRow.isShown(context)) const ReadSmsRow(),
+            ],
+          ),
         ],
         SectionTitle('Plan for ${monthLabel(month)}'),
         RowGroup(
@@ -62,6 +69,12 @@ class BudgetTab extends StatelessWidget {
               title: const Text('Tell me when a category goes over'),
               value: fin.budgetAlerts,
               onChanged: fin.setBudgetAlerts,
+            ),
+            SwitchListTile(
+              title: const Text('Money reminders'),
+              subtitle: const Text('Card bills due and subscriptions renewing.'),
+              value: fin.moneyReminders,
+              onChanged: fin.setMoneyReminders,
             ),
             for (final category in allCategories)
               if (category != savingCategory) _limit(context, category, spent[category] ?? 0, limits[category]),

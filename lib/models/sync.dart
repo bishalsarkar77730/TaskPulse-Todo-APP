@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/crypto.dart' show sha256, toHex;
@@ -11,7 +12,19 @@ import 'repository.dart';
 
 const deletedCollection = 'deleted';
 const accountsCollection = 'remote_users';
-const syncedSettings = ['theme', 'currency', 'finance_budget_alerts'];
+const syncedSettings = [
+  'theme',
+  'currency',
+  'finance_budget_alerts',
+  'weekly_review_done',
+  'special_dates',
+  'special_dates_reminders',
+  'finance_money_reminders',
+  'finance_summary_seen',
+  'finance_networth',
+  'finance_account_digits',
+  'finance_saved_notes',
+];
 const settingsStamp = 'settings_updated_at';
 const systemTheme = 'System';
 const _workModeKey = 'work_mode';
@@ -698,7 +711,7 @@ class SyncService extends ChangeNotifier {
     if (values is Map && theirs.compareTo(ours) >= 0) {
       var changed = false;
       for (final key in syncedSettings) {
-        if (values.containsKey(key) && values[key] != _db.setting(key) && !_phoneOnly(key)) {
+        if (values.containsKey(key) && !_same(values[key], _db.setting(key)) && !_phoneOnly(key)) {
           await _db.store.setSetting(key, values[key]);
           changed = true;
         }
@@ -716,6 +729,8 @@ class SyncService extends ChangeNotifier {
       await _announce(remote, uid, account);
     }
   }
+
+  static bool _same(Object? a, Object? b) => const DeepCollectionEquality().equals(a, b);
 
   bool _phoneOnly(String key) => key == 'theme' && _db.setting(key) == systemTheme;
 

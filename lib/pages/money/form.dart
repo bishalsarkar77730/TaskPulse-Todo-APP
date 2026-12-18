@@ -23,8 +23,17 @@ class TextItem extends FormItem {
 }
 
 class AmountItem extends FormItem {
-  const AmountItem(super.key, super.label, super.value, {this.negative = false, super.help});
+  const AmountItem(
+    super.key,
+    super.label,
+    super.value, {
+    this.negative = false,
+    this.quick = const [],
+    super.help,
+    super.visible,
+  });
   final bool negative;
+  final List<(String, double)> quick;
 }
 
 class NumberItem extends FormItem {
@@ -33,7 +42,7 @@ class NumberItem extends FormItem {
 }
 
 class ChoiceItem extends FormItem {
-  const ChoiceItem(super.key, super.label, super.value, this.options, {this.labelOf});
+  const ChoiceItem(super.key, super.label, super.value, this.options, {this.labelOf, super.visible});
   final List<String> options;
   final String Function(String option)? labelOf;
 }
@@ -47,19 +56,31 @@ class DateItem extends FormItem {
   const DateItem(super.key, super.label, super.value, {super.visible});
 }
 
+class SwitchItem extends FormItem {
+  const SwitchItem(super.key, super.label, bool super.value, {super.help, super.visible});
+}
+
 Future<void> showMoneyForm(
   BuildContext context, {
   required String title,
   required List<FormItem> items,
   String? Function(Values values)? validate,
   required void Function(Values values) onSave,
+  String saveLabel = 'Save',
   String? deleteLabel,
   VoidCallback? onDelete,
 }) => showFormSheet<void>(
   context,
   title: title,
   builder: (_) => [
-    MoneyForm(items: items, validate: validate, onSave: onSave, deleteLabel: deleteLabel, onDelete: onDelete),
+    MoneyForm(
+      items: items,
+      validate: validate,
+      onSave: onSave,
+      saveLabel: saveLabel,
+      deleteLabel: deleteLabel,
+      onDelete: onDelete,
+    ),
   ],
 );
 
@@ -69,12 +90,14 @@ class MoneyForm extends StatefulWidget {
     required this.items,
     this.validate,
     required this.onSave,
+    this.saveLabel = 'Save',
     this.deleteLabel,
     this.onDelete,
   });
   final List<FormItem> items;
   final String? Function(Values values)? validate;
   final void Function(Values values) onSave;
+  final String saveLabel;
   final String? deleteLabel;
   final VoidCallback? onDelete;
 
@@ -119,7 +142,7 @@ class _MoneyFormState extends State<MoneyForm> {
             return '${item.label}: enter a number from ${item.least} to ${item.most}.';
           }
           _values[item.key] = number;
-        case ChoiceItem() || AccountItem() || DateItem():
+        case ChoiceItem() || AccountItem() || DateItem() || SwitchItem():
       }
     }
     return widget.validate?.call(_values);
@@ -142,7 +165,25 @@ class _MoneyFormState extends State<MoneyForm> {
         textInputAction: TextInputAction.next,
         decoration: InputDecoration(hintText: item.hint),
       ),
-      AmountItem() => AmountField(controller: text!, negative: item.negative),
+      AmountItem(quick: []) => AmountField(controller: text!, negative: item.negative),
+      AmountItem() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final (label, amount) in item.quick)
+                PickChip(
+                  label,
+                  selected: parseAmount(text!.text) == amount,
+                  onTap: () => setState(() => text.text = amountText(amount)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          AmountField(controller: text!, negative: item.negative),
+        ],
+      ),
       NumberItem() => TextField(
         controller: text,
         keyboardType: TextInputType.number,
@@ -151,6 +192,7 @@ class _MoneyFormState extends State<MoneyForm> {
       ChoiceItem() => ChoiceChips(options: item.options, labelOf: item.labelOf, value: value, onChanged: change),
       AccountItem() => AccountMenu(accounts: item.accounts, value: value, onChanged: change),
       DateItem() => DateField(day: value, onChanged: change),
+      SwitchItem() => const SizedBox(),
     };
   }
 
@@ -159,15 +201,34 @@ class _MoneyFormState extends State<MoneyForm> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final item in _shown)
-        Field(
-          item.label,
-          key: ValueKey(item.key),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [_input(item), if (item.help != null) HelpText(item.help!)],
+        if (item is SwitchItem)
+          Padding(
+            key: ValueKey(item.key),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(item.label),
+              subtitle: item.help == null ? null : Text(item.help!),
+              value: _values[item.key] == true,
+              onChanged: (on) => setState(() => _values[item.key] = on),
+            ),
+          )
+        else
+          Field(
+            item.label,
+            key: ValueKey(item.key),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [_input(item), if (item.help != null) HelpText(item.help!)],
+            ),
           ),
-        ),
-      FormButtons(error: _error, onSave: _save, deleteLabel: widget.deleteLabel, onDelete: widget.onDelete),
+      FormButtons(
+        error: _error,
+        saveLabel: widget.saveLabel,
+        onSave: _save,
+        deleteLabel: widget.deleteLabel,
+        onDelete: widget.onDelete,
+      ),
     ],
   );
 }

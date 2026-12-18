@@ -3,20 +3,22 @@ import 'package:provider/provider.dart';
 
 import '../../controllers/natural_dates.dart';
 import '../../controllers/tasks.dart';
+import '../../controllers/voice_text.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../services/notifications.dart';
+import '../../services/voice_input.dart';
 import '../../widgets/widgets.dart';
 import 'repeat_sheet.dart';
 import 'task_list.dart';
 
-Future<void> showAddTask(BuildContext context, DateTime date) async {
+Future<void> showAddTask(BuildContext context, DateTime date, {String heard = ''}) async {
   final added = await showFormSheet<DateTime>(
     context,
     title: 'Add task',
-    builder: (_) => [_AddTask(date: date)],
+    builder: (_) => [_AddTask(date: date, heard: heard)],
   );
   if (added == null || added == dateOnly(date) || !context.mounted) return;
   final label = friendlyDate(added);
@@ -24,16 +26,43 @@ Future<void> showAddTask(BuildContext context, DateTime date) async {
 }
 
 class _AddTask extends StatefulWidget {
-  const _AddTask({required this.date});
+  const _AddTask({required this.date, this.heard = ''});
   final DateTime date;
+  final String heard;
 
   @override
   State<_AddTask> createState() => _AddTaskState();
 }
 
 class _AddTaskState extends State<_AddTask> {
-  final _input = TextEditingController();
+  late final _input = TextEditingController(text: spokenTask(widget.heard));
   final _focus = FocusNode();
+  var _voice = false, _listening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    VoiceInput.available().then((on) {
+      if (on && mounted) setState(() => _voice = true);
+    });
+  }
+
+  Future<void> _listen() async {
+    if (_listening) return;
+    setState(() => _listening = true);
+    final heard = await VoiceInput.listen();
+    if (!mounted) return;
+    final text = heard == null ? '' : spokenTask(heard);
+    if (text.isNotEmpty) {
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    setState(() => _listening = false);
+    _focus.requestFocus();
+  }
+
   DateTime? _date;
   ({String? at})? _time;
   RepeatChoice? _repeat;
@@ -135,7 +164,16 @@ class _AddTaskState extends State<_AddTask> {
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
           textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(hintText: 'Call mom tomorrow 6pm'),
+          decoration: InputDecoration(
+            hintText: 'Call mom tomorrow 6pm',
+            suffixIcon: _voice
+                ? IconButton(
+                    tooltip: 'Say a task',
+                    icon: Icon(_listening ? Icons.mic : Icons.mic_none, color: _listening ? c.accent : null),
+                    onPressed: _listening ? null : _listen,
+                  )
+                : null,
+          ),
           onChanged: (_) => setState(() {}),
           onEditingComplete: _add,
         ),

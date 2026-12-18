@@ -14,10 +14,12 @@ class MonthGrid extends StatelessWidget {
     required this.selected,
     required this.statuses,
     required this.onSelect,
+    this.money = const {},
   });
   final DateTime month;
   final DateTime selected;
   final Statuses statuses;
+  final Set<String> money;
   final void Function(DateTime day) onSelect;
 
   static const _weeks = 6;
@@ -69,6 +71,7 @@ class MonthGrid extends StatelessWidget {
     final c = context.colors, status = statuses[dateKey(day)] ?? DayStatus.empty;
     final isSelected = day == selected, isToday = day == dateOnly(DateTime.now());
     final inMonth = day.month == month.month, missed = status.state == DayState.missed;
+    final hasMoney = inMonth && money.contains(dateKey(day));
     final color = isToday
         ? c.accent
         : !inMonth
@@ -85,6 +88,7 @@ class MonthGrid extends StatelessWidget {
           DateFormat('EEEE d MMMM').format(day),
           if (isToday) 'today',
           if (status.total > 0) '${status.done} of ${status.total} done',
+          if (hasMoney) 'money due',
         ].join(', '),
         excludeSemantics: true,
         onTap: () => onSelect(day),
@@ -121,6 +125,11 @@ class MonthGrid extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (hasMoney)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 2, top: 2),
+                            child: Icon(Icons.payments_outlined, size: 11, color: c.warning),
+                          ),
                         if (roomy && status.total > 0 && inMonth)
                           Flexible(
                             child: FittedBox(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
+import '../../controllers/money_insights.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/merge.dart';
@@ -9,6 +10,7 @@ import '../../widgets/widgets.dart';
 import 'budget_tab.dart';
 import 'charts.dart';
 import 'common.dart';
+import 'summary_page.dart';
 
 class OverviewTab extends StatelessWidget {
   const OverviewTab(this.fin, this.month, {super.key});
@@ -31,6 +33,8 @@ class OverviewTab extends StatelessWidget {
     final accounts = (o['accounts'] as Map<String, double>).entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final names = {for (final name in fin.walletNames()) name.toUpperCase(): name, 'N/A': 'No account', '': 'Unknown'};
+    final worth = fin.db.cached('net worth', fin.netWorthTrend);
+    final insights = month == fin.currentMonth ? fin.db.cached('insights', fin.spendingInsights) : const <String>[];
 
     return PageBody(
       key: const PageStorageKey('overview'),
@@ -61,6 +65,18 @@ class OverviewTab extends StatelessWidget {
             ),
           ],
         ),
+        if (insights.isNotEmpty) ...[
+          const SectionTitle('Insights'),
+          RowGroup(
+            children: [
+              for (final insight in insights)
+                MoneyRow(
+                  leading: Icon(Icons.lightbulb_outline, size: 20, color: c.muted),
+                  title: insight,
+                ),
+            ],
+          ),
+        ],
         if (limits.isNotEmpty) ...[
           const SectionTitle('Near or over a limit'),
           RowGroup(children: [for (final limit in limits) _limit(context, limit)]),
@@ -122,7 +138,54 @@ class OverviewTab extends StatelessWidget {
             ],
           ),
         ],
+        MoneySection(
+          'Net worth',
+          action: TextButton.icon(
+            onPressed: () => openMonthSummary(context, fin),
+            icon: const Icon(Icons.summarize_outlined, size: 18),
+            label: const Text('Monthly summary'),
+          ),
+        ),
+        _netWorth(context, worth),
       ],
+    );
+  }
+
+  Widget _netWorth(BuildContext context, ({double value, double? change, List<(String, double)> months}) worth) {
+    final c = context.colors, change = worth.change;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                money(worth.value),
+                style: context.text.titleLarge?.copyWith(color: worth.value < 0 ? c.negative : null),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              change == null
+                  ? 'Accounts, minus loans left, plus money lent out'
+                  : '${change >= 0 ? '+' : ''}${money(change)} since last month',
+              style: context.text.bodySmall?.copyWith(
+                color: change == null || change == 0 ? c.muted : (change > 0 ? c.positive : c.negative),
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (worth.months.length < 2)
+              Text(
+                'Your trend starts this month and fills in month by month.',
+                style: context.text.bodySmall?.copyWith(color: c.faint),
+              )
+            else
+              NetWorthChart(worth.months),
+          ],
+        ),
+      ),
     );
   }
 

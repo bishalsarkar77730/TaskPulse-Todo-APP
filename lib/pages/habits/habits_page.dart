@@ -52,6 +52,7 @@ class _HabitsPageState extends State<HabitsPage> {
       padding: const EdgeInsets.only(bottom: 10),
       child: _OpenHabit(habits, habit, onToggle: () => _toggle(habits, habit)),
     );
+    final routines = habits.routines();
     final few = board.left.fold(0, (sum, part) => sum + part.$2.length) <= _fewRows;
     final open = [
       for (final (part, some) in board.left) ...[
@@ -86,7 +87,7 @@ class _HabitsPageState extends State<HabitsPage> {
               action: FilledButton(onPressed: () => showHabitForm(context), child: const Text('Add habit')),
             )
           else ...[
-            _Today(summary, habits.board()),
+            _Today(summary, habits.board(), routinesDone: routines.where((h) => habits.stats(h).checkedToday).length),
             if (few && hasMotion(context))
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
@@ -95,6 +96,14 @@ class _HabitsPageState extends State<HabitsPage> {
               )
             else
               ...open,
+            if (routines.isNotEmpty) ...[
+              const SectionTitle('Routines'),
+              LazyRows(
+                count: routines.length,
+                keyOf: (i) => ValueKey(('routine', routines[i]['id'])),
+                row: (_, i) => _RoutineHabit(habits, routines[i], onToggle: () => _toggle(habits, routines[i])),
+              ),
+            ],
             for (final (title, some) in [('Done today', board.done), ('Not planned today', board.other)])
               if (some.isNotEmpty) ...[
                 SectionTitle(title),
@@ -129,13 +138,14 @@ void _open(BuildContext context, Json habit) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HabitDetailPage('${habit['id']}')));
 
 class _Today extends StatelessWidget {
-  const _Today(this.summary, this.board);
+  const _Today(this.summary, this.board, {this.routinesDone = 0});
   final HabitsSummary summary;
   final HabitsBoard board;
+  final int routinesDone;
 
   @override
   Widget build(BuildContext context) {
-    final left = summary.leftToday, done = board.done.length;
+    final left = summary.leftToday, done = board.done.length + routinesDone;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 10,
@@ -220,6 +230,37 @@ class _QuietHabit extends StatelessWidget {
           ? CheckCircle(label: 'Undo today\'s check-in: $name', checked: true, onTap: onToggle, size: 44)
           : stats.skippedToday
           ? TextButton(onPressed: () => habits.undoSkip('${habit['id']}'), child: const Text('Undo skip'))
+          : null,
+    );
+  }
+}
+
+class _RoutineHabit extends StatelessWidget {
+  const _RoutineHabit(this.habits, this.habit, {required this.onToggle});
+  final HabitsController habits;
+  final Json habit;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = habits.stats(habit), name = '${habit['name'] ?? ''}';
+    return ListTile(
+      onTap: () => _open(context, habit),
+      title: Text(name),
+      subtitle: Text(
+        [
+          routineNames[habit['time_of_day']] ?? routineNames['']!,
+          if (stats.currentStreak > 0) streakText(habit, stats.currentStreak) else stats.statusLabel,
+        ].join(' · '),
+        style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+      ),
+      trailing: stats.plannedToday || stats.checkedToday
+          ? CheckCircle(
+              label: '${stats.checkedToday ? 'Undo today\'s check-in' : 'Check in for today'}: $name',
+              checked: stats.checkedToday,
+              onTap: onToggle,
+              size: 44,
+            )
           : null,
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controllers/finance.dart';
+import '../controllers/saved_notes.dart';
 import '../core/format.dart';
 import '../models/database.dart';
 import '../models/merge.dart';
@@ -34,6 +35,8 @@ abstract interface class SpendingPlatform {
   Future<List<Json>> ops();
   Future<void> taken(List<Json> ops);
   Future<void> limit(String id, String text);
+  Future<List<Json>> noteEdits();
+  Future<void> notesTaken(List<Json> edits);
 }
 
 class PhoneSpending implements SpendingPlatform {
@@ -72,6 +75,12 @@ class PhoneSpending implements SpendingPlatform {
   Future<void> taken(List<Json> ops) => _call('taken', ops);
   @override
   Future<void> limit(String id, String text) => _call('limit', {'id': id, 'text': text});
+  @override
+  Future<List<Json>> noteEdits() async => [
+    for (final e in (await _call('noteEdits')).$2 as List? ?? const []) Json.from(e as Map),
+  ];
+  @override
+  Future<void> notesTaken(List<Json> edits) => _call('notesTaken', edits);
 }
 
 class NoteSpending extends ChangeNotifier {
@@ -153,9 +162,11 @@ class NoteSpending extends ChangeNotifier {
       'symbol': (currencies[db.setting('currency')] ?? currencies[defaultCurrency]!).$1,
       'accounts': fin.accountChoices(),
       'account': fin.defaultAccount(),
+      'cards': [for (final card in fin.cards()) '${card['id']}'],
       'categories': everydayCategories,
       'category': everydayCategories.contains(category) ? category : everydayCategories.first,
       'items': _items(fin),
+      'notes': SavedNotes(db).all,
     };
   }
 
@@ -224,11 +235,12 @@ class NoteSpending extends ChangeNotifier {
 
   Future<int> applyNoted({bool synced = false}) => _do(() async {
     if (_disposed || !available || db.userId == null) return 0;
-    final ops = await _platform.ops();
-    if (ops.isEmpty) return 0;
+    final ops = await _platform.ops(), edits = await _platform.noteEdits();
+    if (ops.isEmpty && edits.isEmpty) return 0;
     if (!synced && db.sync.hasDatabase && db.sync.enabled) {
       await db.sync.check().timeout(_syncFirst, onTimeout: () {});
     }
+    if (edits.isNotEmpty && db.userId != null) await _applyNoteEdits(edits);
     final accounts = db.setting('accounts') as Map? ?? const {};
     var changes = 0;
     for (final op in ops) {
@@ -248,6 +260,19 @@ class NoteSpending extends ChangeNotifier {
     }
     return changes;
   });
+
+  Future<void> _applyNoteEdits(List<Json> edits) async {
+    final accounts = db.setting('accounts') as Map? ?? const {};
+    final mine = [
+      for (final e in edits)
+        if (e['user'] == db.userId) e,
+    ];
+    if (mine.isNotEmpty) await SavedNotes(db).apply(mine);
+    await _platform.notesTaken([
+      for (final e in edits)
+        if (e['user'] == db.userId || !accounts.containsKey(e['user'])) e,
+    ]);
+  }
 
   bool _has(Repository records, String id) =>
       records.get(id) != null || db.store.get(deletedCollection, db.uid, '${records.name}/$id') != null;
@@ -290,9 +315,23 @@ class NoteSpending extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _expense(FinanceController fin, Json op, String day) {
+  Future<void> _expense(FinanceController fin, Json op, String day) async {
     final category = '${op['category']}', note = '${op['note']}'.trim();
-    return fin.addSpend(
+    final months = (op['emi_months'] as num?)?.toInt() ?? 0, account = '${op['account']}';
+    if (months > 0 && fin.kindOf(account) == 'card') {
+      final problem = await fin.addCardEmi(
+        day,
+        note.isEmpty ? category : note,
+        toDouble(op['amount']),
+        account,
+        category: category,
+        months: months,
+        rate: toDouble(op['emi_rate']),
+        fee: toDouble(op['emi_fee']),
+      );
+      if (problem == null) return;
+    }
+    await fin.addSpend(
       day,
       note.isEmpty ? category : note,
       toDouble(op['amount']),

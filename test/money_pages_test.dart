@@ -7,6 +7,7 @@ import 'package:taskpulse/core/theme.dart';
 import 'package:taskpulse/models/database.dart';
 import 'package:taskpulse/pages/money/common.dart';
 import 'package:taskpulse/pages/money/money_page.dart';
+import 'package:taskpulse/widgets/widgets.dart';
 
 import 'support.dart';
 
@@ -19,7 +20,7 @@ Future<void> fill(AppDatabase db) async {
   await fin.saveWallet('SBI', 84250.5);
   await fin.saveWallet('Household joint savings account', 1234567.89);
   await fin.saveWallet('Wallet', 1800, kind: 'cash');
-  await fin.saveWallet('Credit card', -12400, kind: 'card');
+  await fin.saveWallet('Credit card', -12400, kind: 'card', creditLimit: 50000, billDay: 5, dueDay: 25);
   await fin.setCategoryLimits({'Food': 3000, 'Shopping': 4000, 'Travel': 5000});
   for (final (day, where, amount, category) in [
     ('01', 'Weekly groceries and household things', 2350.75, 'Groceries'),
@@ -43,6 +44,18 @@ Future<void> fill(AppDatabase db) async {
   final loan = (await fin.saveLoan('Bike loan', 30000, 10, 3000, 'SBI'))!;
   await fin.setEmiStatus(loan['id'], month, paid);
   await fin.saveLoan('Phone', 0, 0, 1500, 'SBI');
+  await fin.saveLoan('Laptop', 36000, 12, 3000, 'Credit card');
+  await fin.saveBill(month, 'Netflix', 649, 'Credit card', subscription: true, renewDay: 20);
+  await fin.saveBill(
+    month,
+    'Prime',
+    1499,
+    'SBI',
+    tenure: 'Cyclic',
+    cycle: 365,
+    lastPaid: '2026-03-02',
+    subscription: true,
+  );
   await fin.addTransfer(month, 'SBI', 'Wallet', 2000, note: 'Cash for the week');
   await fin.saveGiven(month, 'Ravi', 5000, 1500, 'Trip', 'SBI', status: 'Partial');
 }
@@ -314,10 +327,18 @@ void main() {
     await tap(tester, find.widgetWithText(FilledButton, 'Save'));
     expect(find.text('You already have an account called SBI.'), findsOneWidget);
     await tester.enterText(field('Name'), 'Visa');
-    await tap(tester, find.widgetWithText(ChoiceChip, 'Card'));
-    await tester.enterText(field('Current balance'), '-2,500');
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Credit card'));
+    expect(find.text('Current balance'), findsNothing);
+    await tester.enterText(field('Amount used now'), '2,500');
+    await tester.enterText(field('Credit limit'), '10,000');
+    await tester.enterText(field('Due day'), '25');
     await tap(tester, find.widgetWithText(FilledButton, 'Save'));
     expect((fin.kindOf('Visa'), fin.balanceOf('Visa')), ('card', -2500));
+    expect(db.wallets.get('Visa'), allOf(containsPair('credit_limit', 10000.0), containsPair('due_day', 25)));
+    expect(find.text('Credit cards'), findsOneWidget);
+    expect(find.text('₹2,500 owed'), findsOneWidget);
+    expect(find.text('₹2,500 of ₹10,000 used'), findsOneWidget);
+    expect(find.text('Available ₹7,500'), findsOneWidget);
 
     await tap(tester, find.text('Transfer'));
     await tester.enterText(field('Amount'), '20,000');
@@ -337,6 +358,158 @@ void main() {
     expect(find.text('₹800 still owed to you.'), findsOneWidget);
     await chooseStatus(tester, 'Ravi', 'Returned');
     expect(fin.given().single, allOf(containsPair('returned', 800), containsPair('settled_month', month)));
+  });
+
+  testWidgets('a credit card bill is paid from the bank, and an EMI can go on the card', (tester) async {
+    final db = await open(
+      tester,
+      before: (db) async {
+        final fin = FinanceController(db);
+        await fin.saveWallet('SBI', 10000);
+        await fin.saveWallet('HDFC', -4000, kind: 'card', creditLimit: 5000);
+      },
+    );
+    final fin = FinanceController(db);
+    await openTab(tester, 'Accounts');
+    expect(find.text('₹4,000 of ₹5,000 used'), findsOneWidget);
+    await tap(tester, find.text('Pay bill'));
+    expect(find.text('Pay HDFC bill'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Pay'));
+    expect((fin.balanceOf('SBI'), fin.balanceOf('HDFC')), (6000, 0));
+    expect(find.textContaining('Card bill'), findsOneWidget);
+
+    await tap(tester, find.text('Add EMI'));
+    expect(find.text('Add EMI'), findsWidgets);
+    await tester.enterText(field('Name'), 'Phone');
+    await tester.enterText(field('Monthly payment'), '1,000');
+    await tester.enterText(field('Amount remaining'), '6,000');
+    await tester.enterText(field('Months left'), '6');
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(fin.loans().single, containsPair('source', 'HDFC'));
+    expect(find.text('EMI ₹6,000 blocked · 1 EMI'), findsOneWidget);
+    expect(find.text('Available ₹0'), findsOneWidget);
+
+    await openTab(tester, 'Loans & lending');
+    expect(find.widgetWithText(Tag, 'Card'), findsOneWidget);
+
+    await openTab(tester, 'Overview');
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Amount'), '250');
+    await tap(tester, find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.text('HDFC').last);
+    await tester.pumpAndSettle();
+    expect(find.text('This goes over the HDFC card limit by ₹1,250.'), findsOneWidget);
+  });
+
+  testWidgets('a card purchase can be paid in EMIs, and the bill offers full or minimum', (tester) async {
+    final db = await open(
+      tester,
+      before: (db) async {
+        final fin = FinanceController(db);
+        await fin.saveWallet('SBI', 10000);
+        await fin.saveWallet('HDFC', -4000, kind: 'card', creditLimit: 100000, billDay: 5);
+      },
+    );
+    final fin = FinanceController(db);
+    await openTab(tester, 'Accounts');
+    expect(find.text('Minimum due ₹200 (estimate)'), findsOneWidget);
+    await tap(tester, find.text('Pay bill'));
+    expect(find.widgetWithText(ChoiceChip, 'Full ₹4,000'), findsOneWidget);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Minimum ₹200'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Pay'));
+    expect((fin.balanceOf('SBI'), fin.balanceOf('HDFC')), (9800, -3800));
+
+    await openTab(tester, 'Overview');
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Amount'), '24000');
+    await tester.enterText(field('Description'), 'Phone');
+    await tap(tester, find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.text('HDFC').last);
+    await tester.pumpAndSettle();
+    expect(find.text('How to pay'), findsOneWidget);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Convert to EMI'));
+    expect(find.text('₹2,000 × 12 months · total ₹24,000 (no interest)'), findsOneWidget);
+    await tester.enterText(field('Interest rate (% a year)'), '13');
+    await tester.pumpAndSettle();
+    expect(find.text('₹2,143.61 × 12 months · total ₹25,723.32 (₹1,723.32 interest)'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Add expense'));
+    expect(fin.loans().single, allOf(containsPair('card_emi', true), containsPair('monthly_pay', 2143.61)));
+    expect(fin.balanceOf('HDFC'), -3800);
+
+    await openTab(tester, 'Loans & lending');
+    expect(find.textContaining('₹2,143.61 a month · 0 of 12 paid · 13% a year'), findsOneWidget);
+  });
+
+  testWidgets('subscriptions have their own list with yearly totals', (tester) async {
+    final db = await open(tester, before: (db) => FinanceController(db).saveWallet('SBI', 10000));
+    final fin = FinanceController(db);
+    await openTab(tester, 'Bills & savings');
+    await tap(tester, find.text('Add subscription'));
+    await tester.enterText(field('Name'), 'Netflix');
+    await tester.enterText(field('Amount'), '649');
+    await tester.enterText(field('Renews on day'), '5');
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(fin.bills().single, allOf(containsPair('subscription', true), containsPair('renew_day', 5)));
+    expect(find.text('Subscriptions · ₹649 a month · ₹7,788 a year'), findsOneWidget);
+    expect(find.textContaining('₹649 every month · Renews'), findsOneWidget);
+    expect(find.textContaining('No bills yet'), findsOneWidget);
+
+    await tester.tap(find.text('Netflix'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Every year'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(fin.bills().single, allOf(containsPair('tenure', 'Cyclic'), containsPair('cycle', 365)));
+    expect(find.text('Subscriptions · ₹54 a month · ₹649 a year'), findsOneWidget);
+  });
+
+  testWidgets('net worth and the monthly summary are on the overview', (tester) async {
+    final db = await open(tester, before: fill);
+    await tester.dragUntilVisible(
+      find.text('Your trend starts this month and fills in month by month.'),
+      find.byType(CustomScrollView).first,
+      const Offset(0, -300),
+    );
+    expect(find.text('Your trend starts this month and fills in month by month.'), findsOneWidget);
+    await tap(tester, find.text('Monthly summary'));
+    expect(find.text('Summary for ${monthLabel(shiftMonth(month, -1))}'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    expect(find.text('Top categories'), findsOneWidget);
+    expect(find.text('Netflix'), findsNothing);
+    expect(find.text('Laptop'), findsOneWidget);
+    expect(db.setting('finance_summary_seen'), null);
+  });
+
+  testWidgets('splitting a bill and saving towards a goal', (tester) async {
+    final db = await open(tester, before: (db) => FinanceController(db).saveWallet('SBI', 10000));
+    final fin = FinanceController(db);
+    await openTab(tester, 'Expenses');
+    await tap(tester, find.text('Split a bill'));
+    await tester.enterText(field('What was it'), 'Dinner');
+    await tester.enterText(field('Total amount'), '1,200');
+    for (final name in ['Ravi', 'Asha']) {
+      await tester.enterText(field('People'), name);
+      await tap(tester, find.byTooltip('Add person'));
+    }
+    expect(find.text('Your share ₹400 · ₹400 each for the others'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Split'));
+    expect(fin.balanceOf('SBI'), 8800);
+    expect(fin.given(), hasLength(2));
+
+    await openTab(tester, 'Loans & lending');
+    expect(find.text('Split bills'), findsOneWidget);
+    expect(find.text('₹0 of ₹800 back'), findsOneWidget);
+
+    await openTab(tester, 'Bills & savings');
+    await tap(tester, find.text('Add saving'));
+    await tester.enterText(field('Name'), 'Bike');
+    await tester.enterText(field('Monthly amount'), '5,000');
+    await tester.enterText(field('Goal (optional)'), '80,000');
+    await tester.enterText(field('Already saved'), '20,000');
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(find.textContaining('₹20,000 of ₹80,000 · ₹4,616 a month to reach it by'), findsOneWidget);
   });
 
   testWidgets('an unchanged balance in the account form keeps what other devices spent', (tester) async {

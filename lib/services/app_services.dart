@@ -3,7 +3,10 @@ import 'dart:async';
 import '../models/database.dart';
 import '../models/sync.dart';
 import 'home_widgets.dart';
+import 'money_widget.dart';
+import 'money_watch.dart';
 import 'notifications.dart';
+import 'sms_spending.dart';
 import 'spending.dart';
 import 'work_mode.dart';
 
@@ -14,10 +17,12 @@ class AppServices {
     WorkMode? workMode,
     HomeWidgets? widgets,
     NoteSpending? spending,
+    SmsSpending? sms,
   }) : notifications = notifications ?? NotificationService(db),
        workMode = workMode ?? WorkMode(db),
        widgets = widgets ?? HomeWidgets(db),
-       spending = spending ?? NoteSpending(db) {
+       spending = spending ?? NoteSpending(db),
+       sms = sms ?? SmsSpending(db) {
     this.workMode.onUserChange = db.sync.shareWorkMode;
     db.sync.onWorkMode = this.workMode.applyShared;
     for (final source in [db, db.sync, this.workMode]) {
@@ -30,13 +35,18 @@ class AppServices {
   final WorkMode workMode;
   final HomeWidgets widgets;
   final NoteSpending spending;
+  final SmsSpending sms;
+  late final MoneyWatch money = MoneyWatch(db);
+  late final MoneyWidget moneyWidget = MoneyWidget(db);
 
   bool get _syncs => db.userId != null && db.sync.hasDatabase && db.sync.enabled;
 
   Future<void> start({bool visible = true}) async {
     widgets.start(visible: visible);
+    moneyWidget.start();
     _registerCheck();
-    await Future.wait([notifications.start(), spending.start(visible: visible), workMode.refresh()]);
+    money.start();
+    await Future.wait([notifications.start(), spending.start(visible: visible), sms.start(), workMode.refresh()]);
   }
 
   void dispose() {
@@ -44,8 +54,11 @@ class AppServices {
       source.removeListener(_registerCheck);
     }
     db.sync.onWorkMode = null;
+    money.dispose();
     widgets.dispose();
+    moneyWidget.dispose();
     spending.dispose();
+    sms.dispose();
     notifications.dispose();
     workMode.dispose();
   }
@@ -68,8 +81,10 @@ class AppServices {
     }
     final applied = await widgets.applyTicks(synced: true) + await spending.applyNoted(synced: true);
     if (applied > 0 && _syncs && db.sync.state != SyncState.unreachable) await db.sync.check();
+    await money.record();
     await notifications.sync();
     await widgets.push();
+    await moneyWidget.push();
     await workMode.refresh();
     return _syncs && db.sync.state != SyncState.synced;
   }

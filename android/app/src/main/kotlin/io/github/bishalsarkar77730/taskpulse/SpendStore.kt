@@ -38,6 +38,8 @@ object SpendStore {
         }
     var ops = listOf<SpendOp>()
         private set
+    var noteEdits = listOf<NoteEdit>()
+        private set
 
     fun init(context: Context) {
         if (::app.isInitialized) return
@@ -48,6 +50,7 @@ object SpendStore {
         payments.all = read { list("payments").map(::paymentOf) }.orEmpty()
         form = read { prefs.getString("form", null)?.let { spendFormOf(JSONUtil.unwrap(JSONObject(it))) } }
         ops = read { list("ops").map(::spendOpOf) }.orEmpty()
+        noteEdits = read { list("note_edits").map(::noteEditOf) }.orEmpty()
     }
 
     private fun <T> read(value: () -> T): T? = try {
@@ -138,6 +141,23 @@ object SpendStore {
 
     fun taken(taken: List<SpendOp>) = keep(withoutTaken(ops, taken))
 
+    @SuppressLint("ApplySharedPref")
+    fun editNote(op: String, note: String): List<String> {
+        val form = form ?: return emptyList()
+        val notes = if (op == ADD_NOTE) withNote(form.notes, note) else withoutNote(form.notes, note)
+        noteEdits = noteEdits + NoteEdit(id(), form.user, op, note.trim())
+        prefs.edit().putString("note_edits", text(noteEdits.map { it.toMap() })).commit()
+        save(form.copy(notes = notes))
+        SyncWorker.afterTick(app)
+        return notes
+    }
+
+    fun notesTaken(taken: List<NoteEdit>) {
+        val done = taken.map { it.id }.toSet()
+        noteEdits = noteEdits.filterNot { it.id in done }
+        prefs.edit().putString("note_edits", text(noteEdits.map { it.toMap() })).apply()
+    }
+
     private fun post(id: Int, build: Notification.Builder.() -> Unit) {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = app.getSystemService(NotificationManager::class.java)
@@ -199,6 +219,8 @@ class SpendChannel(context: Context, messenger: BinaryMessenger) {
                     "clear" -> SpendStore.save(null)
                     "ops" -> answer = SpendStore.ops.map { it.toMap() }
                     "taken" -> SpendStore.taken((call.arguments as? List<*>).orEmpty().map(::spendOpOf))
+                    "noteEdits" -> answer = SpendStore.noteEdits.map { it.toMap() }
+                    "notesTaken" -> SpendStore.notesTaken((call.arguments as? List<*>).orEmpty().map(::noteEditOf))
                     "limit" -> SpendStore.limit(requireNotNull(call.argument("id")), requireNotNull(call.argument("text")))
                     else -> return@setMethodCallHandler result.notImplemented()
                 }

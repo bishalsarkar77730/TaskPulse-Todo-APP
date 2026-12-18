@@ -9,6 +9,7 @@ import '../../models/repository.dart';
 import '../../models/sync.dart';
 import '../../widgets/widgets.dart';
 import '../money/note_spending_page.dart';
+import '../money/sms_debits.dart';
 import '../shell.dart' show openPage, syncLabel;
 import 'account_sheets.dart';
 import 'data_actions.dart';
@@ -247,14 +248,21 @@ class _Money extends StatelessWidget {
   const _Money();
 
   @override
-  Widget build(BuildContext context) => NoteSpendingRow.isShown(context)
-      ? const Column(
+  Widget build(BuildContext context) {
+    final noting = NoteSpendingRow.isShown(context), sms = ReadSmsRow.isShown(context);
+    if (!noting && !sms) return const SizedBox.shrink();
+    return Column(
+      children: [
+        const SectionTitle('Money'),
+        RowGroup(
           children: [
-            SectionTitle('Money'),
-            RowGroup(children: [NoteSpendingRow(icon: Icons.edit_note)]),
+            if (noting) const NoteSpendingRow(icon: Icons.edit_note),
+            if (sms) const ReadSmsRow(icon: Icons.sms_outlined),
           ],
-        )
-      : const SizedBox.shrink();
+        ),
+      ],
+    );
+  }
 }
 
 class _Data extends StatelessWidget {

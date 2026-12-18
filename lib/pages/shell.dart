@@ -15,12 +15,14 @@ import 'dashboard/dashboard_page.dart';
 import 'goals/goals_page.dart';
 import 'habits/habits_page.dart';
 import 'money/money_page.dart';
+import 'money/summary_page.dart';
 import 'notes/notes_page.dart';
 import 'passwords/passwords_page.dart';
 import 'reminders/reminders_page.dart';
 import 'search/search_page.dart';
 import 'settings/settings_page.dart';
 import 'today/today_page.dart';
+import 'today/weekly_review_page.dart';
 import 'work_mode/work_mode_page.dart';
 
 class Shell extends StatefulWidget {
@@ -51,15 +53,20 @@ class _ShellState extends State<Shell> {
   late final _db = context.read<AppDatabase>();
   late final _work = warmUp(_db).iterator;
   late Timer _pause = Timer(const Duration(milliseconds: 300), _warmUp);
+  late final _review = AppLifecycleListener(onResume: () => openWeeklyReviewWhenDue(context, resumed: true));
 
   @override
   void initState() {
     super.initState();
     _pause;
+    _review;
+    WidgetsBinding.instance.addPostFrameCallback((_) => openWeeklyReviewWhenDue(context));
+    WidgetsBinding.instance.addPostFrameCallback((_) => openMonthSummaryWhenDue(context));
   }
 
   @override
   void dispose() {
+    _review.dispose();
     _pause.cancel();
     super.dispose();
   }

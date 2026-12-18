@@ -26,6 +26,7 @@ const needsCategories = ['Fixed', 'EMI', 'Food', 'Groceries', 'Health', 'Educati
 const wantsCategories = ['General', 'Travel', extrasCategory, 'Shopping', 'Entertainment', 'Subscriptions', 'Gifts'];
 
 const paid = 'Paid', pending = 'Pending', returned = 'Returned';
+const cardPayment = 'card_payment';
 const billStatuses = [pending, paid, 'Not Applicable'];
 const savingStatuses = [pending, paid, 'N/A'];
 const transferStatuses = savingStatuses, emiStatuses = savingStatuses;
@@ -125,7 +126,15 @@ class FinanceController {
     if (wallet != null) _save(db.wallets, wallet..['balance'] = toDouble(wallet['balance']) + by);
   }
 
-  Future<Json?> saveWallet(String name, double balance, {String? original, String? kind}) => _do(() {
+  Future<Json?> saveWallet(
+    String name,
+    double balance, {
+    String? original,
+    String? kind,
+    double? creditLimit,
+    int? billDay,
+    int? dueDay,
+  }) => _do(() {
     name = name.trim();
     if (name.isEmpty) return null;
     final renamed = original != null && original.isNotEmpty && original != name;
@@ -134,6 +143,14 @@ class FinanceController {
     final record = existing ?? {...?source, 'id': name};
     record['balance'] = balance;
     if (kind != null) record['kind'] = accountKinds.contains(kind) ? kind : accountKind({'id': name});
+    if (accountKind(record) == 'card') {
+      if (creditLimit != null) record['credit_limit'] = max(0.0, creditLimit);
+      for (final (field, day) in [('bill_day', billDay), ('due_day', dueDay)]) {
+        if (day == null) continue;
+        final valid = day >= 1 && day <= 31 ? day : null;
+        if (valid != null || record[field] != null) record[field] = valid;
+      }
+    }
     final saved = _save(db.wallets, record);
     if (renamed) {
       if (source != null) _renameAccount(original, name);
@@ -165,6 +182,80 @@ class FinanceController {
   }
 
   Future<void> deleteWallet(String name) => _do(() => _delete(db.wallets, name));
+
+  List<Json> cards() => [
+    for (final w in wallets())
+      if (accountKind(w) == 'card') w,
+  ];
+
+  static double cardUsed(Json card) => max(0, -toDouble(card['balance']));
+  static double creditLimit(Json card) => max(0, toDouble(card['credit_limit']));
+  static String limitState(double ratio) => ratio > 1 ? 'over' : (ratio >= .8 ? 'warning' : 'ok');
+
+  List<Json> cardEmis(String card) => [
+    for (final loan in loans())
+      if (loan['source'] == card && !loanPaidOff(loan)) loan,
+  ];
+
+  double emiBlocked(String card) => _sum(cardEmis(card), 'amount_rem');
+
+  ({double used, double limit, double blocked, double? available, double ratio, String state, List<Json> emis})
+  cardUsage(Json card) {
+    final used = cardUsed(card), limit = creditLimit(card), emis = cardEmis('${card['id']}');
+    final blocked = _sum(emis, 'amount_rem'), ratio = limit > 0 ? (used + blocked) / limit : 0.0;
+    return (
+      used: used,
+      limit: limit,
+      blocked: blocked,
+      available: limit > 0 ? max(0.0, limit - used - blocked) : null,
+      ratio: ratio,
+      state: limitState(ratio),
+      emis: emis,
+    );
+  }
+
+  static DateTime? nextDate(Object? day, DateTime now) {
+    final wanted = _parseInt(day ?? '');
+    if (wanted == null || wanted < 1 || wanted > 31) return null;
+    final today = dateOnly(now);
+    DateTime inMonth(int shift) =>
+        DateTime(today.year, today.month + shift, min(wanted, DateTime(today.year, today.month + shift + 1, 0).day));
+    final date = inMonth(0);
+    return date.isBefore(today) ? inMonth(1) : date;
+  }
+
+  static int daysUntil(DateTime date, DateTime now) => (dateOnly(date).difference(dateOnly(now)).inHours / 24).round();
+
+  ({DateTime date, int days})? nextBill(Json card) => _next(card['bill_day']);
+  ({DateTime date, int days})? nextDue(Json card) => _next(card['due_day']);
+
+  ({DateTime date, int days})? _next(Object? day) {
+    final now = clock(), date = nextDate(day, now);
+    return date == null ? null : (date: date, days: daysUntil(date, now));
+  }
+
+  double cardOverBy(String name, double amount, {Json? replacing}) {
+    final card = db.wallets.get(name);
+    if (card == null || accountKind(card) != 'card') return 0;
+    final limit = creditLimit(card);
+    if (limit <= 0) return 0;
+    final back = replacing != null && replacing['source'] == name && _debits(replacing)
+        ? toDouble(replacing['amount'])
+        : 0.0;
+    final used = max(0.0, amount - back - toDouble(card['balance']));
+    return max(0, used + emiBlocked(name) - limit);
+  }
+
+  String? billPayer() {
+    final liquid = wallets().where((w) => liquidKinds.contains(accountKind(w)));
+    final banks = liquid.where((w) => accountKind(w) == 'bank');
+    return maxBy(banks.isNotEmpty ? banks : liquid, (w) => toDouble(w['balance']))?['id'] as String?;
+  }
+
+  List<String> payerChoices() => [
+    for (final w in wallets())
+      if (liquidKinds.contains(accountKind(w))) '${w['id']}',
+  ];
 
   String? cashAccount() => wallets().firstWhereOrNull((w) => accountKind(w) == 'cash')?['id'] as String?;
 
@@ -339,7 +430,7 @@ class FinanceController {
       'limit': limit,
       'ratio': ratio,
       'remaining': limit - spent,
-      'state': ratio > 1 ? 'over' : (ratio >= .8 ? 'warning' : 'ok'),
+      'state': limitState(ratio),
     };
   }
 
@@ -461,8 +552,11 @@ class FinanceController {
     int cycle = 1,
     String lastPaid = '',
     String? id,
+    bool? subscription,
+    int? renewDay,
   }) => _do(() {
     final existing = id == null ? null : db.fixedSpends.get(id);
+    final day = renewDay != null && renewDay >= 1 && renewDay <= 31 ? renewDay : null;
     cycle = tenure == 'Cyclic' && cycle != 0 ? cycle : 1;
     final bill = _save(db.fixedSpends, {
       'id': id ?? createId(),
@@ -475,6 +569,8 @@ class FinanceController {
       'status': existing?['status'] ?? pending,
       'linked_spend_id': existing?['linked_spend_id'],
       'monthly_cost': monthlyCost(amount, tenure, cycle, lastPaid, month),
+      if (subscription == true || existing?['subscription'] == true) 'subscription': subscription ?? true,
+      if (renewDay != null && (day != null || existing?['renew_day'] != null)) 'renew_day': day,
     });
     _remember(source);
     return bill;
@@ -494,10 +590,16 @@ class FinanceController {
     String source, {
     String status = pending,
     String? id,
+    double? goalAmount,
+    String? goalDate,
+    double? savedStart,
   }) => _do(() {
     title = title.trim();
     if (title.isEmpty) return null;
     final row = id == null ? null : savingStatusesIn(month)[id];
+    final existing = id == null ? null : db.savings.get(id);
+    final goal = goalAmount != null && goalAmount > 0;
+    final goalMonth = goal && RegExp(r'^\d{4}-\d\d$').hasMatch(goalDate ?? '') ? goalDate : null;
     final saving = <String, dynamic>{
       'id': id ?? createId(),
       'title': title,
@@ -513,7 +615,15 @@ class FinanceController {
       savingCategory,
       before: id == null ? null : db.savings.get(id),
     );
-    final saved = _save(db.savings, {...saving, 'linked_spend_id': linked});
+    final saved = _save(db.savings, {
+      ...saving,
+      'linked_spend_id': linked,
+      if (goalAmount != null && (goal || existing?['goal_amount'] != null)) ...{
+        'goal_amount': goal ? goalAmount : null,
+        'goal_date': goalMonth,
+        'saved_start': goal ? max(0.0, savedStart ?? toDouble(existing?['saved_start'])) : null,
+      },
+    });
     if (status != (row?['status'] ?? pending)) {
       _setStatus(db.monthlySavings, '${saved['id']}', month, status, linked: linked, refunded: refunded);
     }
@@ -539,8 +649,13 @@ class FinanceController {
     return null;
   }
 
-  List<Json> transfers() {
-    final rows = db.transfers.all();
+  static bool isOnce(Json transfer) => transfer['once'] == true;
+
+  List<Json> transfers({String? month}) {
+    final rows = [
+      for (final t in db.transfers.all())
+        if (month == null || !isOnce(t) || t['month'] == month) t,
+    ];
     mergeSort(rows, compare: (a, b) => '${b['date'] ?? ''}'.compareTo('${a['date'] ?? ''}'));
     return rows;
   }
@@ -577,6 +692,25 @@ class FinanceController {
     });
     if (status == paid) _move(transfer);
     _setStatus(db.monthlyTransfers, '${transfer['id']}', month, status);
+    return null;
+  });
+
+  Future<String?> payCardBill(String card, String from, double amount, String month) => _do(() {
+    if (amount <= 0) return 'Enter an amount above zero.';
+    if (from == card) return 'Choose two different accounts.';
+    final transfer = _save(db.transfers, {
+      'id': createId(),
+      'date': dateKey(clock()),
+      'from_acc': from,
+      'to_acc': card,
+      'amount': amount,
+      'note': '',
+      'kind': cardPayment,
+      'once': true,
+      'month': month,
+    });
+    _move(transfer);
+    _setStatus(db.monthlyTransfers, '${transfer['id']}', month, paid);
     return null;
   });
 
@@ -637,7 +771,9 @@ class FinanceController {
     return loan;
   });
 
-  Future<void> setEmiStatus(String id, String month, String status) => _do(() {
+  Future<void> setEmiStatus(String id, String month, String status) => _do(() => _setEmi(id, month, status));
+
+  void _setEmi(String id, String month, String status, {bool auto = false}) {
     final row = emiStatusesIn(month)[id] ?? const {}, loan = db.borrowing.get(id);
     final old = row['status'] ?? pending;
     if (old == status || loan == null) return;
@@ -669,8 +805,156 @@ class FinanceController {
         extra = {'applied': false};
       }
     }
-    _setStatus(db.monthlyEmis, id, month, status, extra: {...extra, ...paidWith});
+    _setStatus(db.monthlyEmis, id, month, status, extra: {...extra, ...paidWith, if (auto) 'auto': true});
+  }
+
+  static double _cents(double value) => (value * 100).roundToDouble() / 100;
+
+  static ({double monthly, double total, double interest}) emiPlan(double principal, int months, double rate) {
+    final r = rate / 12 / 100, n = max(1, months);
+    final emi = r == 0 ? principal / n : principal * r * pow(1 + r, n) / (pow(1 + r, n) - 1);
+    final monthly = _cents(emi), total = _cents(monthly * n);
+    return (monthly: monthly, total: total, interest: _cents(total - principal));
+  }
+
+  static double minimumDue(double owed) => owed <= 0 ? 0 : min(owed, max(200, (owed * .05).ceilToDouble()));
+
+  static bool isCardEmi(Json loan) => loan['card_emi'] == true;
+
+  String emiStartMonth(String card, String day) {
+    final date = DateTime.parse(day), bill = nextDate(db.wallets.get(card)?['bill_day'], date);
+    return bill == null ? monthKey(DateTime(date.year, date.month + 1)) : monthKey(bill);
+  }
+
+  String? _emiProblem(double amount, int months, double rate, double fee) => amount <= 0
+      ? 'Enter an amount above zero.'
+      : months < 1 || months > 60
+      ? 'Choose 1 to 60 months.'
+      : rate < 0 || rate > 100
+      ? 'Enter an interest rate from 0 to 100.'
+      : fee < 0
+      ? 'The fee can\'t be below zero.'
+      : null;
+
+  Json _startEmi(Json spend, int months, double rate, double fee) {
+    final id = '${spend['id']}', card = '${spend['source']}', amount = toDouble(spend['amount']);
+    final plan = emiPlan(amount, months, rate), name = '${spend['where'] ?? ''}'.trim();
+    final loan = _save(db.borrowing, {
+      'id': '${id}_emi',
+      'where': '$name (EMI)',
+      'amount_rem': plan.total,
+      'month_rem': months,
+      'monthly_pay': plan.monthly,
+      'source': card,
+      'card_emi': true,
+      'principal': amount,
+      'rate': rate,
+      'tenure': months,
+      'start_month': emiStartMonth(card, '${spend['date']}'),
+      'fee': fee,
+      'spend_id': id,
+    });
+    _save(db.spends, {...spend, 'no_debit': true, 'emi_id': loan['id']});
+    if (fee > 0) {
+      final charge = _save(db.spends, {
+        'id': '${id}_fee',
+        'date': spend['date'],
+        'where': '$name EMI processing fee',
+        'amount': fee,
+        'source': card,
+        'category': 'General',
+      });
+      if (_debits(charge)) _adjust(card, -fee);
+    }
+    _remember(card);
+    return loan;
+  }
+
+  Future<String?> addCardEmi(
+    String day,
+    String where,
+    double amount,
+    String card, {
+    String category = 'General',
+    required int months,
+    double rate = 0,
+    double fee = 0,
+  }) => _do(() {
+    where = where.trim();
+    if (where.isEmpty) where = category;
+    if (kindOf(card) != 'card') return 'Choose a credit card.';
+    final problem = _emiProblem(amount, months, rate, fee);
+    if (problem != null) return problem;
+    final month = _month(day), before = categorySpent(category, month);
+    final spend = _save(db.spends, {..._newSpend(day, where, amount, card, category), 'no_debit': true});
+    _startEmi(spend, months, rate, fee);
+    if (category != lastCategory) _writes.add(db.setSetting(_lastCategoryKey, category));
+    _checkLimit(category, month, before);
+    return null;
   });
+
+  bool canConvertToEmi(Json spend) =>
+      kindOf('${spend['source'] ?? ''}') == 'card' &&
+      !_filled(spend['emi_id']) &&
+      _debits(spend) &&
+      paymentOf('${spend['id']}') == null;
+
+  Future<String?> convertToEmi(String spendId, {required int months, double rate = 0, double fee = 0}) => _do(() {
+    final spend = db.spends.get(spendId);
+    if (spend == null || !canConvertToEmi(spend)) return 'Only a card expense that isn\'t on EMI yet can be converted.';
+    final problem = _emiProblem(toDouble(spend['amount']), months, rate, fee);
+    if (problem != null) return problem;
+    _adjust(spend['source'], toDouble(spend['amount']));
+    _startEmi(spend, months, rate, fee);
+    return null;
+  });
+
+  DateTime _billMoment(String card, String month) {
+    final date = DateTime.parse('$month-01'), day = _parseInt(db.wallets.get(card)?['bill_day'] ?? '');
+    final last = DateTime(date.year, date.month + 1, 0).day;
+    return DateTime(date.year, date.month, day == null || day < 1 ? 1 : min(day, last));
+  }
+
+  Iterable<(Json, String)> _dueInstalments(DateTime now) sync* {
+    final current = monthKey(now);
+    for (final loan in loans()) {
+      if (!isCardEmi(loan) || loanPaidOff(loan)) continue;
+      final start = '${loan['start_month'] ?? ''}';
+      if (!RegExp(r'^\d{4}-\d\d$').hasMatch(start)) continue;
+      for (var month = start; month.compareTo(current) <= 0; month = shiftMonth(month, 1)) {
+        final status = '${emiStatusesIn(month)['${loan['id']}']?['status'] ?? pending}';
+        if (status == paid || status == emiStatuses.last) continue;
+        if (now.isBefore(_billMoment('${loan['source']}', month))) break;
+        yield (loan, month);
+      }
+    }
+  }
+
+  Future<int> chargeCardEmis() => _do(() {
+    var charged = 0;
+    for (final (loan, month) in _dueInstalments(clock()).toList()) {
+      final fresh = db.borrowing.get('${loan['id']}');
+      if (fresh == null || loanPaidOff(fresh)) continue;
+      _setEmi('${loan['id']}', month, paid, auto: true);
+      charged++;
+    }
+    return charged;
+  });
+
+  DateTime? nextCardEmiMoment() {
+    final now = clock();
+    DateTime? next;
+    for (final loan in loans()) {
+      if (!isCardEmi(loan) || loanPaidOff(loan)) continue;
+      final start = '${loan['start_month'] ?? ''}';
+      if (!RegExp(r'^\d{4}-\d\d$').hasMatch(start)) continue;
+      var month = monthKey(now).compareTo(start) < 0 ? start : monthKey(now);
+      var at = _billMoment('${loan['source']}', month);
+      if (!at.isAfter(now)) at = _billMoment('${loan['source']}', month = shiftMonth(month, 1));
+      if (next == null || at.isBefore(next)) next = at;
+    }
+    return next;
+  }
 
   void _refundEmi(Json loan, Json row) {
     final known = row['paid_amount'] != null;
@@ -740,22 +1024,87 @@ class FinanceController {
       'date': _filled(date) ? date : dateKey(clock()),
       'settled_month': status != returned ? null : (_filled(settled) ? settled : month),
     });
+    _settleSplit(existing, entry);
     _remember(source);
     return entry;
   });
 
+  static double _unreturned(Json? entry) =>
+      entry == null || !_filled(entry['split_id']) ? 0 : toDouble(entry['amount']) - toDouble(entry['returned']);
+
+  void _settleSplit(Json? before, Json? after) {
+    if (_unreturned(before) != 0) _adjust(before!['source'], _unreturned(before));
+    if (_unreturned(after) != 0) _adjust(after!['source'], -_unreturned(after));
+  }
+
   Future<void> setGivenStatus(String id, String month, String status) => _do(() {
     final entry = db.givenMoney.get(id);
     if (entry == null || entry['status'] == status) return;
-    _save(db.givenMoney, {
+    final saved = _save(db.givenMoney, {
       ...entry,
       'status': status,
       if (status == returned) 'returned': toDouble(entry['amount']),
+      if (status == pending && _filled(entry['split_id'])) 'returned': 0.0,
       'settled_month': status == returned ? month : null,
     });
+    _settleSplit(entry, saved);
   });
 
-  Future<void> deleteGiven(String id) => _do(() => _delete(db.givenMoney, id));
+  Future<String?> splitBill(
+    String day,
+    String title,
+    String source,
+    String category,
+    double mine,
+    Map<String, double> friends,
+  ) => _do(() {
+    title = title.trim();
+    if (title.isEmpty) return 'Give the bill a name.';
+    final people = {
+      for (final e in friends.entries)
+        if (e.key.trim().isNotEmpty) e.key.trim(): e.value,
+    };
+    if (people.isEmpty) return 'Add at least one person to split with.';
+    if (mine < 0 || people.values.any((share) => share <= 0)) return 'Every share must be above zero.';
+    final splitId = createId(), month = _month(day), before = categorySpent(category, month);
+    if (mine > 0) {
+      final spend = _save(db.spends, {..._newSpend(day, title, mine, source, category), 'split_id': splitId});
+      if (_debits(spend)) _adjust(source, -mine);
+    }
+    for (final e in people.entries) {
+      _save(db.givenMoney, {
+        'id': createId(),
+        'person': e.key,
+        'amount': e.value,
+        'returned': 0.0,
+        'purpose': '$title (split)',
+        'source': source,
+        'status': pending,
+        'date': day,
+        'settled_month': null,
+        'split_id': splitId,
+        'split_title': title,
+      });
+      if (source != noAccount) _adjust(source, -e.value);
+    }
+    _remember(source);
+    if (mine > 0) _checkLimit(category, month, before);
+    return null;
+  });
+
+  List<String> givenNames() {
+    final names = <String, String>{};
+    for (final g in db.givenMoney.all()) {
+      final name = '${g['person'] ?? ''}'.trim();
+      if (name.isNotEmpty) names.putIfAbsent(name.toLowerCase(), () => name);
+    }
+    return names.values.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  Future<void> deleteGiven(String id) => _do(() {
+    _settleSplit(db.givenMoney.get(id), null);
+    _delete(db.givenMoney, id);
+  });
 
   Json overview(String month) {
     final first = DateTime.parse('$month-01'), now = clock();

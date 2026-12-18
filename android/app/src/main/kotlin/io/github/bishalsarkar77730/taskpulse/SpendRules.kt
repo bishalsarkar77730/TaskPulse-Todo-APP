@@ -27,13 +27,44 @@ data class SpendItem(val kind: String, val id: String, val name: String, val amo
 data class SpendForm(
     val user: String, val symbol: String, val accounts: List<String>, val account: String,
     val categories: List<String>, val category: String, val items: List<SpendItem> = emptyList(),
+    val notes: List<String> = emptyList(), val cards: List<String> = emptyList(),
 )
 
 data class SpendOp(
     val id: String, val user: String, val at: Long, val amount: Double,
     val category: String, val account: String, val note: String,
     val kind: String = EXPENSE, val item: String = "",
+    val emiMonths: Int = 0, val emiRate: Double = 0.0, val emiFee: Double = 0.0,
 )
+
+val EMI_TENURES = listOf(3, 6, 9, 12, 18, 24)
+
+data class EmiPlan(val monthly: Double, val total: Double, val interest: Double)
+
+private fun cents(value: Double) = Math.round(value * 100) / 100.0
+
+fun emiPlan(principal: Double, months: Int, rate: Double): EmiPlan {
+    val n = months.coerceAtLeast(1)
+    val r = rate / 12 / 100
+    val emi = if (r == 0.0) principal / n else principal * r * Math.pow(1 + r, n.toDouble()) / (Math.pow(1 + r, n.toDouble()) - 1)
+    val monthly = cents(emi)
+    val total = cents(monthly * n)
+    return EmiPlan(monthly, total, cents(total - principal))
+}
+
+fun emiLine(symbol: String, plan: EmiPlan, months: Int): String =
+    "${moneyText(symbol, plan.monthly)} × $months months · total ${moneyText(symbol, plan.total)} " +
+        if (plan.interest > 0) "(${moneyText(symbol, plan.interest)} interest)" else "(no interest)"
+
+fun monthsOf(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it in 1..60 }
+
+fun rateOf(text: String): Double? {
+    val clean = text.trim().replace(',', '.')
+    if (clean.isEmpty()) return 0.0
+    return clean.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
+}
+
+fun feeOf(text: String): Double? = if (Regex("""\s*0*[.,]?0*\s*""").matches(text)) 0.0 else amountOf(text)
 
 data class Heard(val app: String, val stamp: String, val at: Long, val amount: Double, val payee: String?)
 
@@ -196,24 +227,29 @@ fun spendFormOf(value: Any?): SpendForm = value.map().let {
         (it["items"] as? List<*>).orEmpty().map { item ->
             item.map().run { SpendItem(get("kind").text(), get("id").text(), get("name").text(), get("amount").number(), get("paid").texts()) }
         },
+        tidyNotes((it["notes"] as? List<*>).orEmpty().filterIsInstance<String>()),
+        (it["cards"] as? List<*>).orEmpty().filterIsInstance<String>(),
     ).also { form -> require(form.categories.isNotEmpty() && form.accounts.isNotEmpty()) { "nothing to choose" } }
 }
 
 fun SpendForm.toMap() = mapOf(
     "user" to user, "symbol" to symbol, "accounts" to accounts, "account" to account, "categories" to categories, "category" to category,
     "items" to items.map { mapOf("kind" to it.kind, "id" to it.id, "name" to it.name, "amount" to it.amount, "paid" to it.paid) },
+    "notes" to notes, "cards" to cards,
 )
 
 fun spendOpOf(value: Any?): SpendOp = value.map().let {
     SpendOp(
         it["id"].text(), it["user"].text(), it["at"].time(), it["amount"].number(), it["category"].text(), it["account"].text(),
         it["note"].text(), it["kind"] as? String ?: EXPENSE, it["item"] as? String ?: "",
+        (it["emi_months"] as? Number)?.toInt() ?: 0, (it["emi_rate"] as? Number)?.toDouble() ?: 0.0,
+        (it["emi_fee"] as? Number)?.toDouble() ?: 0.0,
     )
 }
 
 fun SpendOp.toMap() = mapOf(
     "id" to id, "user" to user, "at" to at, "amount" to amount, "category" to category, "account" to account, "note" to note,
-    "kind" to kind, "item" to item,
+    "kind" to kind, "item" to item, "emi_months" to emiMonths, "emi_rate" to emiRate, "emi_fee" to emiFee,
 )
 
 fun paymentOf(value: Any?): Payment = value.map().let {

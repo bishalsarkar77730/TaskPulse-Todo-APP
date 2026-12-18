@@ -60,6 +60,13 @@ class FakeSpending implements SpendingPlatform {
 
   @override
   Future<void> limit(String id, String text) async => limits[id] = text;
+
+  var edits = <Json>[];
+  @override
+  Future<List<Json>> noteEdits() async => [...edits];
+  @override
+  Future<void> notesTaken(List<Json> taken) async =>
+      edits = [...edits.where((e) => !taken.any((t) => t['id'] == e['id']))];
 }
 
 class AskedNotifications extends QuietNotifications {
@@ -146,6 +153,25 @@ void main() {
       expect(balance(), 710);
       expect(phone.waiting, isEmpty);
       expect((fin.lastAccount, fin.lastCategory), ('SBI', 'Travel'));
+    });
+
+    test('a card payment chosen as EMI starts the EMI', () async {
+      await fin.saveWallet('HDFC', -1000, kind: 'card', creditLimit: 90000, billDay: 5);
+      phone.waiting = [
+        {
+          ...noted('e', amount: 24000, account: 'HDFC', note: 'Phone'),
+          'emi_months': 12,
+          'emi_rate': 13,
+          'emi_fee': 199,
+        },
+        {...noted('f', amount: 300, account: 'HDFC', note: 'Pizza'), 'emi_months': 0},
+      ];
+      expect(await spending.applyNoted(), 2);
+      expect(db.spends.get('e'), allOf(containsPair('no_debit', true), containsPair('emi_id', 'e_emi')));
+      expect(db.borrowing.get('e_emi'), allOf(containsPair('monthly_pay', 2143.61), containsPair('tenure', 12)));
+      expect(db.spends.get('f')?.containsKey('emi_id'), isFalse);
+      expect(fin.balanceOf('HDFC'), -1499);
+      expect(balance(), 1000);
     });
 
     test('counts once, even if the app ended before the phone forgot it', () async {
@@ -390,8 +416,12 @@ void main() {
       ),
     );
     expect(form['accounts'], unorderedEquals(['SBI', 'Cash']));
+    expect(form['cards'], isEmpty);
+    await fin.saveWallet('HDFC', 0, kind: 'card');
+    await spending.push();
+    expect(phone.forms.last!['cards'], ['HDFC']);
     expect('$form', isNot(anyOf(contains('98755'), contains('98765'), contains('43200'))));
-    expect(phone.forms, hasLength(2));
+    expect(phone.forms, hasLength(3));
     await db.auth.signOut();
     await spending.push();
     expect(phone.forms.last, isNull);

@@ -99,6 +99,23 @@ int skipLimit(Json habit) => min(maxSkips, _weekdaysOf(habit).length);
   return (or(habit['name'], 'Habit'), or(habit['goal'], 'Not checked in yet today.'));
 }
 
+bool isRoutine(Json habit) => habit['routine'] == true;
+
+const routineNames = {
+  'morning': 'Morning routine',
+  'afternoon': 'Afternoon routine',
+  'evening': 'Evening routine',
+  '': 'Routine',
+};
+
+String partOfDay(DateTime now) => now.hour < 12
+    ? 'morning'
+    : now.hour < 17
+    ? 'afternoon'
+    : 'evening';
+
+typedef RoutineGroup = ({String part, String title, List<Json> items, int done});
+
 enum HabitStatus { doneToday, skipped, lapsed, missed, off, fresh, onTrack }
 
 class HabitStats {
@@ -370,6 +387,7 @@ class HabitsController {
   HabitsBoard board({Set<String> keep = const {}}) {
     final left = {for (final part in timesOfDay) part: <Json>[]}, done = <Json>[], other = <Json>[];
     for (final habit in habits()) {
+      if (isRoutine(habit)) continue;
       final s = stats(habit);
       final list = s.openToday || keep.contains(habit['id'])
           ? left[habit['time_of_day']] ?? left['']!
@@ -386,6 +404,29 @@ class HabitsController {
       done: done,
       other: other,
     );
+  }
+
+  List<Json> routines() => [
+    for (final habit in habits())
+      if (isRoutine(habit)) habit,
+  ];
+
+  List<RoutineGroup> routineGroups() {
+    final groups = {for (final part in timesOfDay) part: <Json>[]};
+    for (final habit in routines()) {
+      final s = stats(habit);
+      if (s.plannedToday || s.checkedToday) (groups[habit['time_of_day']] ?? groups['']!).add(habit);
+    }
+    return [
+      for (final MapEntry(key: part, value: items) in groups.entries)
+        if (items.isNotEmpty)
+          (
+            part: part,
+            title: routineNames[part]!,
+            items: items,
+            done: items.where((h) => stats(h).checkedToday).length,
+          ),
+    ];
   }
 
   bool endsTonight(HabitStats s) => s.openToday && s.currentStreak >= _lateStreak && now().hour >= _lateHour;
@@ -444,6 +485,7 @@ class HabitsController {
     Iterable<int> days = const [],
     String timeOfDay = '',
     String reminderTime = '',
+    bool routine = false,
   }) async => db.habits.save({
     'name': _name(name),
     'goal': goal.trim(),
@@ -456,6 +498,7 @@ class HabitsController {
     'checkins': <String>[],
     'streak': 0,
     'created_at': nowIso(),
+    if (routine) 'routine': true,
   });
 
   Future<Json?> update(
@@ -467,6 +510,7 @@ class HabitsController {
     Iterable<int>? days,
     String? timeOfDay,
     String? reminderTime,
+    bool? routine,
   }) async {
     final habit = get(id);
     if (habit == null) return null;
@@ -484,6 +528,7 @@ class HabitsController {
     }
     if (timeOfDay != null) habit['time_of_day'] = _part(timeOfDay);
     if (reminderTime != null) habit['reminder_time'] = _time(reminderTime);
+    if (routine != null) habit['routine'] = routine;
     return _save(habit);
   }
 

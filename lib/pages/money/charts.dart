@@ -227,6 +227,101 @@ class DailyChart extends StatelessWidget {
   }
 }
 
+class NetWorthChart extends StatelessWidget {
+  const NetWorthChart(this.months, {super.key});
+  final List<(String, double)> months;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final high = months.fold(0.0, (most, m) => max(most, m.$2)), low = months.fold(0.0, (least, m) => min(least, m.$2));
+    final span = high - low, step = span > 0 ? DailyChart._step(span) : 1.0;
+    final labels = context.text.bodySmall?.copyWith(color: c.muted, fontSize: 11);
+    final name = DateFormat('MMM'), full = DateFormat('MMM yyyy');
+    DateTime date(int i) => DateTime.parse('${months[i].$1}-01');
+    return Semantics(
+      label: 'Net worth by month. ${full.format(date(months.length - 1))}: ${money(months.last.$2)}',
+      child: ExcludeSemantics(
+        child: _steadyText(
+          SizedBox(
+            height: 170,
+            child: LayoutBuilder(
+              builder: (context, size) => BarChart(
+                BarChartData(
+                  maxY: high > 0 ? (high / step).ceil() * step : 0,
+                  minY: low < 0 ? (low / step).floor() * step : 0,
+                  alignment: BarChartAlignment.spaceAround,
+                  borderData: FlBorderData(show: false),
+                  gridData: FlGridData(
+                    drawVerticalLine: false,
+                    horizontalInterval: step,
+                    getDrawingHorizontalLine: (_) => FlLine(color: c.line, strokeWidth: 1),
+                  ),
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (_) => c.text,
+                      fitInsideHorizontally: true,
+                      fitInsideVertically: true,
+                      getTooltipItem: (group, _, rod, _) => BarTooltipItem(
+                        '${full.format(date(group.x))}\n${money(rod.toY)}',
+                        TextStyle(color: c.background, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 46,
+                        interval: step,
+                        getTitlesWidget: (value, meta) => SideTitleWidget(
+                          meta: meta,
+                          space: 6,
+                          child: Text(shortMoney(value), style: labels, maxLines: 1),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 24,
+                        getTitlesWidget: (value, meta) => SideTitleWidget(
+                          meta: meta,
+                          space: 6,
+                          child: Text(name.format(date(value.toInt())), style: labels),
+                        ),
+                      ),
+                    ),
+                  ),
+                  barGroups: [
+                    for (final (i, (_, value)) in months.indexed)
+                      BarChartGroupData(
+                        x: i,
+                        barRods: [
+                          BarChartRodData(
+                            toY: value,
+                            width: ((size.maxWidth - 46) / months.length * .5).clamp(4, 22),
+                            color: i == months.length - 1 ? c.accent : (value < 0 ? c.negative : c.chart[1]),
+                            borderRadius: BorderRadius.vertical(
+                              top: value >= 0 ? const Radius.circular(3) : Radius.zero,
+                              bottom: value < 0 ? const Radius.circular(3) : Radius.zero,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ChartCard extends StatelessWidget {
   const _ChartCard({required this.child});
   final Widget child;

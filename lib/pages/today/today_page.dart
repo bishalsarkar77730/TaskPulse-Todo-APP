@@ -9,10 +9,13 @@ import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../widgets/refresh.dart';
 import '../../widgets/widgets.dart';
+import '../habits/routines_card.dart';
+import '../reminders/special_dates.dart';
 import '../settings/safety_banner.dart';
 import '../work_mode/work_mode_button.dart';
 import 'add_task_sheet.dart';
 import 'task_list.dart';
+import 'weekly_review_page.dart';
 
 class TodayPage extends StatelessWidget {
   const TodayPage({super.key});
@@ -57,6 +60,7 @@ class TodayPage extends StatelessWidget {
                 onTap: () => _copy(context, tasks, date),
                 child: Text(copied ? 'Copied to tomorrow' : 'Copy to tomorrow'),
               ),
+              PopupMenuItem(onTap: () => openWeeklyReview(context), child: const Text('Weekly review')),
             ],
           ),
         ],
@@ -73,6 +77,8 @@ class TodayPage extends StatelessWidget {
           Text(DateFormat('EEEE, d MMMM').format(now), style: context.text.titleMedium),
           if (status.total > 0) ...[const SizedBox(height: 10), DayProgress(status)],
           const SizedBox(height: 16),
+          const RoutinesCard(),
+          const ComingUpCard(),
           if (left.isNotEmpty && db.setting(_dismissed) != date) ...[
             _LeftFromYesterday(
               left: left,

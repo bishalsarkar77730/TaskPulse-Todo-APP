@@ -5,6 +5,7 @@ import '../controllers/finance.dart';
 import '../controllers/notes.dart';
 import '../core/format.dart';
 import '../models/database.dart';
+import '../services/voice_input.dart';
 import '../widgets/widgets.dart';
 import 'money/expense_sheet.dart';
 import 'money/money_page.dart';
@@ -29,6 +30,9 @@ class LaunchActions {
     switch (action) {
       case 'add_task':
         await showAddTask(context, DateTime.now());
+      case 'voice_task':
+        final heard = await VoiceInput.takeHeard();
+        if (context.mounted) await showAddTask(context, DateTime.now(), heard: heard ?? '');
       case 'add_expense':
         final fin = FinanceController(
           context.read<AppDatabase>(),
@@ -44,6 +48,8 @@ class LaunchActions {
         await showExpenseSheet(context, fin, month: fin.currentMonth);
       case 'add_note':
         await push(NoteEditor(NotesController.draft()));
+      case 'money':
+        await push(const MoneyPage());
       case 'money_expenses':
         await push(const MoneyPage(tab: MoneyPage.expenses));
       case 'money_plans':

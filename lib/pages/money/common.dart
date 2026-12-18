@@ -7,7 +7,24 @@ import '../../core/theme.dart';
 import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
 
-const accountKindLabels = {'bank': 'Bank account', 'cash': 'Cash', 'card': 'Card', 'investment': 'Investment'};
+const accountKindLabels = {'bank': 'Bank account', 'cash': 'Cash', 'card': 'Credit card', 'investment': 'Investment'};
+
+String ordinal(int day) {
+  final suffix = day % 100 >= 11 && day % 100 <= 13
+      ? 'th'
+      : switch (day % 10) {
+          1 => 'st',
+          2 => 'nd',
+          3 => 'rd',
+          _ => 'th',
+        };
+  return '$day$suffix';
+}
+
+String cardBalance(Object? balance) {
+  final amount = toDouble(balance);
+  return amount > 0 ? '${money(amount)} credit' : '${money(-amount)} owed';
+}
 
 String monthLabel(String month) => DateFormat('MMMM yyyy').format(DateTime.parse('$month-01'));
 

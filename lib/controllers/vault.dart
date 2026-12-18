@@ -149,7 +149,16 @@ class VaultController extends ChangeNotifier {
   }
 
   static Json _public(Json record) => {
-    for (final field in const ['id', 'service', 'url', 'username', 'notes', 'created_at', 'updated_at'])
+    for (final field in const [
+      'id',
+      'service',
+      'url',
+      'username',
+      'notes',
+      'created_at',
+      'updated_at',
+      'password_changed_at',
+    ])
       field: '${record[field] ?? ''}',
   };
 
@@ -194,13 +203,15 @@ class VaultController extends ChangeNotifier {
     final key = _requireKey();
     _validate(service, username);
     if (password.isEmpty) throw const VaultException('Enter a password, or generate one.');
+    final now = nowIso();
     final record = await db.passwords.save({
       'service': service.trim(),
       'url': url.trim(),
       'username': username.trim(),
       'password': key.encrypt(password),
       'notes': notes.trim(),
-      'created_at': nowIso(),
+      'created_at': now,
+      'password_changed_at': now,
     });
     return '${record['id']}';
   }
@@ -225,8 +236,19 @@ class VaultController extends ChangeNotifier {
       'url': ?url?.trim(),
       'notes': ?notes?.trim(),
       if (password != null) 'password': key.encrypt(password),
+      if (password != null && _changed(key, record, password)) 'password_changed_at': nowIso(),
       if (record.containsKey('_plain')) '_plain': null,
     });
+  }
+
+  static bool _changed(Fernet key, Json record, String password) {
+    try {
+      return key.decrypt('${record['password'] ?? ''}') != password;
+    } on WrongKeyException {
+      return true;
+    } on FormatException {
+      return true;
+    }
   }
 
   Future<void> deleteEntry(String id) async {

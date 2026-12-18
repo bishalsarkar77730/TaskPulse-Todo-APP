@@ -191,6 +191,150 @@
                     android:orientation="horizontal"/>
             </HorizontalScrollView>
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/spend_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="How to pay"
+                    android:textColor="@color/widget_muted"
+                    android:textSize="14sp"/>
+
+                <RadioGroup
+                    android:id="@+id/spend_pay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"/>
+
+                <LinearLayout
+                    android:id="@+id/spend_emi"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="Tenure"
+                    android:textColor="@color/widget_muted"
+                    android:textSize="14sp"/>
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none">
+
+                    <RadioGroup
+                        android:id="@+id/spend_tenure"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"/>
+                </HorizontalScrollView>
+
+                <EditText
+                    android:id="@+id/spend_emi_custom"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/spend_field"
+                    android:hint="Months, 1 to 60"
+                    android:imeOptions="actionNext|flagNoExtractUi"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLength="12"
+                    android:minHeight="50dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textColor="@color/widget_text"
+                    android:textColorHint="@color/widget_muted"
+                    android:textSize="16sp"
+                    android:layout_marginTop="8dp"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="6dp"
+                    android:labelFor="@+id/spend_emi_rate"
+                    android:text="Interest rate (% a year)"
+                    android:textColor="@color/widget_muted"
+                    android:textSize="14sp"/>
+
+                <EditText
+                    android:id="@+id/spend_emi_rate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/spend_field"
+                    android:hint="0 for no-cost EMI"
+                    android:imeOptions="actionNext|flagNoExtractUi"
+                    android:importantForAutofill="no"
+                    android:inputType="numberDecimal"
+                    android:maxLength="12"
+                    android:minHeight="50dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textColor="@color/widget_text"
+                    android:textColorHint="@color/widget_muted"
+                    android:textSize="16sp"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="6dp"
+                    android:labelFor="@+id/spend_emi_fee"
+                    android:text="Processing fee"
+                    android:textColor="@color/widget_muted"
+                    android:textSize="14sp"/>
+
+                <EditText
+                    android:id="@+id/spend_emi_fee"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/spend_field"
+                    android:hint="Optional"
+                    android:imeOptions="actionNext|flagNoExtractUi"
+                    android:importantForAutofill="no"
+                    android:inputType="numberDecimal"
+                    android:maxLength="12"
+                    android:minHeight="50dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textColor="@color/widget_text"
+                    android:textColorHint="@color/widget_muted"
+                    android:textSize="16sp"/>
+
+                <TextView
+                    android:id="@+id/spend_emi_line"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:textColor="@color/widget_text"
+                    android:textSize="14sp"/>
+
+                <TextView
+                    android:id="@+id/spend_emi_error"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:visibility="gone"
+                    android:textColor="@color/widget_accent"
+                    android:textSize="14sp"/>
+                </LinearLayout>
+            </LinearLayout>
             </LinearLayout>
 
             <LinearLayout
@@ -209,10 +353,17 @@
                 android:textColor="@color/widget_muted"
                 android:textSize="14sp"/>
 
-            <EditText
-                android:id="@+id/spend_note"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/spend_note"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="@drawable/spend_field"
                 android:hint="Shop, item or service"
                 android:imeOptions="actionDone|flagNoExtractUi"
@@ -225,6 +376,40 @@
                 android:textColor="@color/widget_text"
                 android:textColorHint="@color/widget_muted"
                 android:textSize="16sp"/>
+
+            <TextView
+                android:id="@+id/spend_note_tab"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/spend_choice"
+                android:clickable="true"
+                android:contentDescription="Use suggestion"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="44dp"
+                android:minWidth="56dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Tab"
+                android:textColor="@color/widget_text"
+                android:textSize="14sp"
+                android:visibility="gone"/>
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:id="@+id/spend_saved_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/spend_saved"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"/>
+            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/spend_note_error"

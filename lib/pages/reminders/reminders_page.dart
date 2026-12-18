@@ -12,6 +12,7 @@ import '../../services/notifications.dart';
 import '../../widgets/widgets.dart';
 import 'notification_notice.dart';
 import 'reminder_form.dart';
+import 'special_dates.dart';
 
 class RemindersPage extends StatelessWidget {
   const RemindersPage({super.key});
@@ -51,6 +52,7 @@ class RemindersPage extends StatelessWidget {
               child: _Footer(text: '${on.length} of ${all.length} on.', repeats: on.any((r) => r['mode'] != daily)),
             ),
           ],
+          const SpecialDatesSection(),
         ],
       ),
     );

@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../widgets/widgets.dart';
+import '../today/weekly_review_page.dart';
 
 String _plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
@@ -57,7 +58,16 @@ class _DashboardPageState extends State<DashboardPage> {
     final weekly = activity.first.label.contains(' ');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard')),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        actions: [
+          IconButton(
+            tooltip: 'Weekly review',
+            icon: const Icon(Icons.event_note_outlined),
+            onPressed: () => openWeeklyReview(context),
+          ),
+        ],
+      ),
       body: PageBody(
         maxWidth: 1000,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),

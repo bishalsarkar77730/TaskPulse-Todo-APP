@@ -107,6 +107,7 @@ class _HabitFormState extends State<_HabitForm> {
   late final Set<int> _days = cleanDays(_old['days']).toSet();
   late String _part = timesOfDay.contains(_old['time_of_day']) ? _old['time_of_day'] as String : '';
   late (int, int)? _time = parseTime(_old['reminder_time']);
+  late bool _routine = isRoutine(_old);
   String? _nameError, _durationError;
 
   @override
@@ -146,6 +147,7 @@ class _HabitFormState extends State<_HabitForm> {
         days: _days,
         timeOfDay: _part,
         reminderTime: reminder,
+        routine: _routine,
       );
     } else {
       T? changed<T>(T value, Object? old) => value == old ? null : value;
@@ -158,6 +160,7 @@ class _HabitFormState extends State<_HabitForm> {
         days: sameJson(_days.toList()..sort(), cleanDays(_old['days'])) ? null : _days,
         timeOfDay: changed(_part, _old['time_of_day'] ?? ''),
         reminderTime: changed(reminder, _old['reminder_time'] ?? ''),
+        routine: changed(_routine, isRoutine(_old)),
       );
     }
     await service?.askOnce();
@@ -219,6 +222,16 @@ class _HabitFormState extends State<_HabitForm> {
               for (final MapEntry(:key, :value) in timeOfDayNames.entries)
                 ChoiceChip(label: Text(value), selected: key == _part, onSelected: (_) => setState(() => _part = key)),
             ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Part of a routine'),
+            subtitle: const Text('Shows in the daily checklist on Today, grouped by time of day.'),
+            value: _routine,
+            onChanged: (on) => setState(() => _routine = on),
           ),
         ),
         Field(

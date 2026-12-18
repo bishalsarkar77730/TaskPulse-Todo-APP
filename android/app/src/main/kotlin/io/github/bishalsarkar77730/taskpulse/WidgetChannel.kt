@@ -7,7 +7,9 @@ import io.flutter.plugin.common.MethodChannel
 
 object LaunchAction {
     private const val PREFIX = "io.github.bishalsarkar77730.taskpulse."
-    private val known = setOf("add_task", "add_expense", "add_note", "work_mode", "money_expenses", "money_plans", "money_loans")
+    private val known = setOf(
+        "add_task", "add_expense", "add_note", "work_mode", "money_expenses", "money_plans", "money_loans", "money", "voice_task",
+    )
 
     private var waiting: String? = null
 

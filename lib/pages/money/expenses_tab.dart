@@ -9,6 +9,8 @@ import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'expense_sheet.dart';
 import 'form.dart';
+import 'sms_debits.dart';
+import 'split_sheet.dart';
 
 class ExpensesTab extends StatefulWidget {
   const ExpensesTab(this.fin, this.month, {super.key});
@@ -57,6 +59,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
     return PageBody(
       key: const PageStorageKey('expenses'),
       children: [
+        SmsDebitsSection(widget.fin),
+        SplitBillButton(widget.fin, widget.month),
         _header(context, days.values.expand((d) => d)),
         for (final MapEntry(key: day, value: rows) in days.entries) ...[
           MoneySection(switch (DateTime.tryParse(day)) {

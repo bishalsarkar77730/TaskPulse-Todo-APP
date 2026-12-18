@@ -112,6 +112,7 @@ class QuickAddWidget : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_task, open(context, "add_task"))
         views.setOnClickPendingIntent(R.id.widget_expense, open(context, "add_expense"))
         views.setOnClickPendingIntent(R.id.widget_note, open(context, "add_note"))
+        views.setOnClickPendingIntent(R.id.widget_voice, PendingIntent.getActivity(context, 14, VoiceActivity.intent(context, true), FIXED))
         manager.updateAppWidget(ids, views)
     }
 }

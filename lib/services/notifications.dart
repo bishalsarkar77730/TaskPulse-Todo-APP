@@ -7,8 +7,10 @@ import 'package:timezone/timezone.dart' as tz;
 import '../controllers/reminders.dart';
 import '../core/format.dart';
 import '../models/database.dart';
+import 'money_reminders.dart';
 import 'notification_platform.dart';
 import 'planner.dart';
+import 'special_reminders.dart';
 
 enum NotificationPermission { unknown, notAsked, granted, denied }
 
@@ -170,15 +172,23 @@ class NotificationService {
         ? null
         : planned.where((p) => p.kind == PlannedKind.interval).lastOrNull?.at;
     if (_permission.value != NotificationPermission.granted) return;
+    final moneyPlan = enabled ? MoneyPlan(db, at) : null;
+    final datesPlan = enabled ? SpecialDatesPlan(db, at) : null;
 
-    final waiting = await _platform.pending(), wanted = {for (final p in planned) p.id};
+    final scheduled = [...planned, ...?moneyPlan?.later, ...?datesPlan?.later];
+    final waiting = await _platform.pending(), wanted = {for (final p in scheduled) p.id};
     for (final id in waiting.keys.where((id) => !wanted.contains(id))) {
       await _platform.cancel(id);
     }
-    for (final p in planned) {
+    for (final p in scheduled) {
       if (_renew || waiting[p.id] != p.signature) await _platform.schedule(p);
     }
     _renew = false;
+    for (final p in [...?moneyPlan?.due, ...?datesPlan?.due]) {
+      await _platform.show(p.id, p.title, p.body);
+    }
+    await moneyPlan?.remember(at);
+    await datesPlan?.remember(at);
   }
 
   static void _log(Object error) => debugPrint('Notifications: $error');
