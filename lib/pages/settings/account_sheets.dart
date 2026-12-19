@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../widgets/widgets.dart';
 import '../auth/forms.dart';
+import 'rows.dart';
 
 Future<void> editProfile(BuildContext context) async {
   final saved = await showFormSheet<bool>(context, title: 'Edit profile', builder: (_) => const [_ProfileForm()]);
@@ -179,13 +180,17 @@ class _DeleteFormState extends State<_DeleteForm> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'This erases your account, tasks, notes, money records and saved passwords from this phone. '
-          'It can\'t be undone.',
+        const Callout(
+          icon: Icons.warning_amber_rounded,
+          tone: Tone.negative,
+          text:
+              'This erases your account, tasks, notes, money records and saved passwords from this phone. '
+              'It can\'t be undone.',
         ),
         const SizedBox(height: 16),
         if (_connected) ...[
-          RowGroup(
+          SettingsGroup(
+            inset: 16,
             children: [
               CheckboxListTile(
                 value: _everywhere,
@@ -195,13 +200,11 @@ class _DeleteFormState extends State<_DeleteForm> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
+          const GroupNote(
             'If you use TaskPulse on a computer or another phone, delete the account there too, or it will put '
             'it back.',
-            style: TextStyle(color: context.colors.muted),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
         ],
         Field(
           'Your password, to confirm',

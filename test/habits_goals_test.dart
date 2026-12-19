@@ -647,7 +647,10 @@ out = {"text": [schedule_text(s) for s in data], "reminders": db.reminders.all()
         }))['id']}';
     final run = (await g.checkIn(target, note: ' Easy 5 km ', amount: 5))!;
     expect([run['note'], run['amount'], toDouble(g.get(target)!['current'])], ['Easy 5 km', 5, 15]);
+    await expectLater(g.checkIn(target, note: 'Rest day'), throwsA(isA<AlreadyCheckedIn>()));
+    wallClock = () => now.subtract(const Duration(days: 1));
     final rest = (await g.checkIn(target, note: 'Rest day'))!;
+    wallClock = () => now;
     expect([rest.containsKey('amount'), toDouble(g.get(target)!['current'])], [false, 15]);
 
     await g.update(target, {'title': 'Run 120 km', 'target': 120});
@@ -678,12 +681,14 @@ out = {"text": [schedule_text(s) for s in data], "reminders": db.reminders.all()
       ],
     );
 
+    wallClock = () => now.add(const Duration(days: 2));
     final big = (await g.checkIn(target, amount: 40))!;
     await g.setCurrent(target, 10);
     expect(await g.removeCheckIn(target, '${big['id']}'), isTrue);
     expect(toDouble(g.get(target)!['current']), 0);
 
     for (var i = 0; i < 205; i++) {
+      wallClock = () => now.add(Duration(days: i + 1));
       await g.checkIn(plain, note: 'Day $i');
     }
     final items = checkInsOf(g.get(plain)!);

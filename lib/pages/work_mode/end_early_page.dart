@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
+import '../../widgets/glass.dart';
 import '../../services/work_mode.dart';
 import 'focus_ring.dart';
 import 'labels.dart';
@@ -112,7 +113,7 @@ class _EndEarlyPageState extends State<EndEarlyPage> with TickerProviderStateMix
   }
 
   Future<void> _confirm() async {
-    final sure = await showDialog<bool>(
+    final sure = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('End early?'),
@@ -139,7 +140,7 @@ class _EndEarlyPageState extends State<EndEarlyPage> with TickerProviderStateMix
     final names = [for (final id in active.mode.paused) ?work.app(id)?.name];
     final lines = stakes(active, now, work.streak, names.length == active.mode.paused.length ? names : null);
     return Scaffold(
-      appBar: AppBar(leading: const CloseButton()),
+      appBar: const GlassAppBar(large: false, leading: CloseButton()),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -153,7 +154,7 @@ class _EndEarlyPageState extends State<EndEarlyPage> with TickerProviderStateMix
                     liveRegion: true,
                     child: Text(
                       _cheered ? 'Good. On you go.' : 'End ${active.mode.name} now?',
-                      style: context.text.titleLarge,
+                      style: context.text.headlineSmall,
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -171,8 +172,11 @@ class _EndEarlyPageState extends State<EndEarlyPage> with TickerProviderStateMix
                             fit: BoxFit.scaleDown,
                             child: Column(
                               children: [
-                                Text(leftLabel(active.end.difference(now)), style: context.text.headlineMedium),
-                                Text('left', style: TextStyle(color: muted)),
+                                Text(
+                                  leftLabel(active.end.difference(now)),
+                                  style: context.text.displaySmall?.copyWith(fontSize: 32, letterSpacing: -.8),
+                                ),
+                                Text('left', style: context.text.labelMedium?.copyWith(color: muted)),
                               ],
                             ),
                           ),
@@ -186,11 +190,11 @@ class _EndEarlyPageState extends State<EndEarlyPage> with TickerProviderStateMix
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
                         line,
-                        style: TextStyle(color: muted),
+                        style: context.text.bodyMedium?.copyWith(color: muted),
                         textAlign: TextAlign.center,
                       ),
                     ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 26),
                   FilledButton(onPressed: _keepGoing, child: const Text('Keep going')),
                   const SizedBox(height: 10),
                   _HoldButton(hold: _hold, onPress: _press, onLetGo: _letGo, onActivate: _confirm),
@@ -225,24 +229,43 @@ class _HoldButton extends StatelessWidget {
           onPointerCancel: (_) => onLetGo(),
           child: AnimatedBuilder(
             animation: hold,
-            builder: (context, _) => Container(
-              constraints: const BoxConstraints(minHeight: 50),
-              padding: const EdgeInsets.all(12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: hold.value > 0 ? context.colors.raised : null,
-                border: Border.all(
-                  color: Focus.of(context).hasPrimaryFocus ? context.colors.accent : context.colors.line,
+            builder: (context, _) {
+              final c = context.colors, holding = hold.status == AnimationStatus.forward;
+              final focused = Focus.of(context).hasPrimaryFocus;
+              const radius = BorderRadius.all(Radius.circular(Radii.control));
+              return Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                decoration: BoxDecoration(
+                  color: c.glass2,
+                  border: Border.all(color: focused ? c.accent : c.strokeStrong, width: focused ? 2 : 1),
+                  borderRadius: radius,
                 ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                hold.status == AnimationStatus.forward
-                    ? 'Keep holding, ${(EndEarlyPage.hold.inSeconds * (1 - hold.value)).ceil()}'
-                    : 'Hold to end',
-                style: context.text.labelLarge?.copyWith(color: context.colors.muted),
-              ),
-            ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: hold.value,
+                          child: ColoredBox(color: c.negativeSoft),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          holding
+                              ? 'Keep holding, ${(EndEarlyPage.hold.inSeconds * (1 - hold.value)).ceil()}'
+                              : 'Hold to end',
+                          style: context.text.labelLarge?.copyWith(color: holding ? c.negative : c.text2),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

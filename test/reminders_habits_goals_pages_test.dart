@@ -117,6 +117,19 @@ void main() {
   }
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
+    if (finder.evaluate().isEmpty) await settle(tester);
+    if (finder.evaluate().isEmpty) {
+      final list = find.byType(Scrollable).first;
+      try {
+        await tester.scrollUntilVisible(finder, -200, scrollable: list, maxScrolls: 10);
+      } on StateError {
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpAndSettle();
+    }
+    if (finder.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(finder, 200, scrollable: find.byType(Scrollable).first);
+    }
     if (finder.hitTestable().evaluate().isEmpty) await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
     await tester.tap(finder);
@@ -448,17 +461,53 @@ void main() {
     expect(find.text('Checked in'), findsOneWidget);
     expect([toDouble(goal()['current']), checkInsOf(goal()).single['note']], [15, 'Easy run']);
 
+    expect(find.byTooltip('Checked in today'), findsOneWidget, reason: 'one check-in a day');
+
     await tap(tester, find.text('Run 100 km'));
     expect(find.text('1 check-in this week · last today'), findsOneWidget);
     expect(find.text('+5'), findsOneWidget);
-    await tap(tester, find.widgetWithText(FilledButton, 'Check in'));
-    await tap(tester, find.text('Save'));
-    expect(find.text('2 check-ins this week · last today'), findsOneWidget);
-    expect(find.text('Worked on it'), findsOneWidget);
-    await tap(tester, find.byTooltip('Remove check-in').last);
-    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [10, 1]);
+    expect(find.widgetWithText(FilledButton, 'Check in'), findsNothing);
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Checked in today'));
+    expect(find.text('One check-in a day. You can change today\'s or take it back.'), findsOneWidget);
+    await tester.enterText(inSheet.at(0), '8');
+    await tester.enterText(inSheet.at(1), 'Long run');
+    await tap(tester, find.text('Save changes'));
+    expect([toDouble(goal()['current']), checkInsOf(goal()).single['note']], [18, 'Long run']);
+    expect(find.text('+8'), findsOneWidget);
+    expect(find.text('1 check-in this week · last today'), findsOneWidget);
+
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Checked in today'));
+    await tap(tester, find.text('Undo check-in'));
+    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [10, 0]);
+    expect(find.widgetWithText(FilledButton, 'Check in'), findsOneWidget);
     await tap(tester, find.text('Undo'));
-    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [15, 2]);
+    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [18, 1]);
+    await tap(tester, find.byTooltip('Remove check-in').last);
+    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [10, 0]);
+  });
+
+  testWidgets('goals: check-ins from before the one-a-day rule still show', (tester) async {
+    await open(tester, const GoalsPage());
+    final now = dateOnly(DateTime.now());
+    await tester.runAsync(
+      () => db.goals.save({
+        'title': 'Write a book',
+        'target': 0,
+        'current': 0,
+        'created_at': '${dateKey(addDays(now, -3))}T09:00:00',
+        'check_ins': [
+          for (final (i, note) in ['Morning pages', 'Evening pages'].indexed)
+            {'id': '$i', 'at': '${dateKey(now)}T0${i + 7}:00:00', 'note': note},
+        ],
+      }),
+    );
+    await settle(tester);
+    await tap(tester, find.text('Write a book'));
+    expect(find.text('Morning pages'), findsOneWidget);
+    expect(find.text('Evening pages'), findsOneWidget);
+    expect(find.text('1 check-in this week · last today'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Checked in today'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Oak: ')), findsWidgets);
   });
 
   testWidgets('everything fits small screens with large text, and tablets', (tester) async {

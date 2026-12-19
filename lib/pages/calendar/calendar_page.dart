@@ -71,7 +71,8 @@ class _CalendarPageState extends State<CalendarPage> {
     final date = dateKey(_day), list = tasks.day(date);
     final passed = date.compareTo(today()) < 0;
     final narrow = MediaQuery.sizeOf(context).width < 400;
-    final muted = context.text.bodySmall?.copyWith(color: context.colors.muted);
+    final c = context.colors;
+    final muted = context.text.bodySmall?.copyWith(color: c.text2);
 
     Widget grid(double height) => SizedBox(
       height: height,
@@ -95,71 +96,130 @@ class _CalendarPageState extends State<CalendarPage> {
         },
       ),
     );
-    final summary = Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-      child: Text(
-        month.total == 0
-            ? 'Nothing planned this month'
-            : '${month.done} of ${month.total} done this month'
-                  '${month.daysDone == 0 ? '' : ' · ${month.daysDone} ${month.daysDone == 1 ? 'day' : 'days'} fully done'}',
-        style: muted,
+    final summary = Text(
+      month.total == 0
+          ? 'Nothing planned this month'
+          : '${month.done} of ${month.total} done this month'
+                '${month.daysDone == 0 ? '' : ' · ${month.daysDone} ${month.daysDone == 1 ? 'day' : 'days'} fully done'}',
+      style: muted,
+    );
+    final previous = IconButton(
+      tooltip: 'Previous month',
+      icon: const Icon(Icons.chevron_left),
+      onPressed: () => _turnTo(_pageOf(_month) - 1),
+    );
+    final next = IconButton(
+      tooltip: 'Next month',
+      icon: const Icon(Icons.chevron_right),
+      onPressed: () => _turnTo(_pageOf(_month) + 1),
+    );
+    Widget panel(double height) => GlassSurface(
+      radius: const BorderRadius.all(Radius.circular(Radii.panel + 2)),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+      child: LayoutBuilder(
+        builder: (context, size) {
+          final cramped = size.maxWidth < MediaQuery.textScalerOf(context).scale(300);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (cramped) ...[
+                    previous,
+                    const Spacer(),
+                    next,
+                  ] else ...[
+                    const SizedBox(width: 8),
+                    Expanded(child: summary),
+                    previous,
+                    next,
+                  ],
+                ],
+              ),
+              grid(height),
+              if (cramped) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: summary),
+            ],
+          );
+        },
       ),
     );
     final status = TaskController.statusOf(date, list);
-    const inset = EdgeInsets.symmetric(horizontal: 8);
+    final relative = friendlyDate(_day);
+    const inset = EdgeInsets.symmetric(horizontal: 4);
     final day = [
       Padding(
         padding: inset,
         child: Semantics(
           header: true,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(friendlyDate(_day), style: context.text.titleMedium),
-              if (status.total > 0) Text('${status.done} of ${status.total} done', style: muted),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(relative, style: context.text.headlineSmall),
+                    if (const ['Today', 'Tomorrow', 'Yesterday'].contains(relative)) ...[
+                      const SizedBox(height: 2),
+                      Text(DateFormat('EEEE, d MMMM').format(_day), style: muted),
+                    ],
+                  ],
+                ),
+              ),
+              if (status.total > 0) ...[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text('${status.done} of ${status.total} done', style: muted, textAlign: TextAlign.end),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      SpecialDatesDay(_day),
+      const SizedBox(height: Space.lg),
+      SpecialDatesDay(_day, padding: inset),
       MoneyDayList(_day, padding: inset),
+      if (list.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 0, 4, Space.sm),
+          child: Text('Tasks', style: context.text.labelMedium?.copyWith(color: c.faint)),
+        ),
       taskRows(
         context,
         date: date,
         tasks: list,
-        padding: inset,
         empty: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
+          padding: const EdgeInsets.symmetric(vertical: 28),
           child: Text(
             passed ? 'Nothing was planned for this day.' : 'Nothing planned for this day yet.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.colors.muted),
+            style: TextStyle(color: c.text2),
           ),
         ),
       ),
     ];
 
+    final title = DateFormat(narrow ? 'MMM' : 'MMMM').format(_month);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          DateFormat(narrow ? 'MMM yyyy' : 'MMMM yyyy').format(_month),
+      appBar: GlassAppBar(
+        title: Text.rich(
+          TextSpan(
+            text: title,
+            children: [
+              TextSpan(
+                text: ' ${_month.year}',
+                style: TextStyle(color: c.text3, fontWeight: FontWeight.w400),
+              ),
+            ],
+          ),
           semanticsLabel: DateFormat('MMMM yyyy').format(_month),
         ),
         actions: [
           const ShowMoneyButton(),
-          IconButton(
-            tooltip: 'Previous month',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: () => _turnTo(_pageOf(_month) - 1),
-          ),
-          IconButton(
-            tooltip: 'Next month',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: () => _turnTo(_pageOf(_month) + 1),
-          ),
           IconButton(
             tooltip: 'Go to today',
             icon: const Icon(Icons.today_outlined),
@@ -177,30 +237,33 @@ class _CalendarPageState extends State<CalendarPage> {
             ),
       body: LayoutBuilder(
         builder: (context, size) {
-          final smallest = MonthGrid.heightFor(context, cell: 46);
-          const padding = EdgeInsets.fromLTRB(8, 4, 8, 96);
+          final smallest = MonthGrid.heightFor(context, cell: 48);
+          const padding = EdgeInsets.fromLTRB(Space.page - 4, 4, Space.page - 4, 96);
           if (size.maxWidth < CalendarPage.wide) {
             return PullToRefresh(
               child: LazyList(
                 padding: padding,
-                children: [grid(smallest), summary, const SizedBox(height: 20), ...day],
+                children: [
+                  panel(smallest),
+                  const SizedBox(height: Space.xxl),
+                  ...day,
+                ],
               ),
             );
           }
-          final height = min(size.maxHeight - 60, MonthGrid.heightFor(context, cell: 96));
+          final height = min(size.maxHeight - 120, MonthGrid.heightFor(context, cell: 96));
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  children: [grid(max(smallest, height)), summary],
+                  padding: const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 16),
+                  children: [panel(max(smallest, height))],
                 ),
               ),
-              const VerticalDivider(width: 1),
               SizedBox(
                 width: size.maxWidth * .4,
-                child: LazyList(padding: padding.copyWith(top: 12), children: day),
+                child: LazyList(padding: padding.copyWith(top: 12, left: 4), children: day),
               ),
             ],
           );

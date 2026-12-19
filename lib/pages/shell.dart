@@ -106,6 +106,7 @@ class _ShellState extends State<Shell> {
         if (!didPop) _go(0);
       },
       child: Scaffold(
+        extendBody: !wide,
         body: wide
             ? Row(
                 children: [
@@ -113,6 +114,7 @@ class _ShellState extends State<Shell> {
                     selectedIndex: _index,
                     onDestinationSelected: _go,
                     labelType: NavigationRailLabelType.all,
+                    groupAlignment: -0.85,
                     destinations: [
                       for (final tab in _tabs)
                         NavigationRailDestination(
@@ -122,20 +124,26 @@ class _ShellState extends State<Shell> {
                         ),
                     ],
                   ),
-                  const VerticalDivider(width: 1),
+                  VerticalDivider(width: 1, color: context.colors.stroke),
                   Expanded(child: body),
                 ],
               )
-            : body,
+            : Builder(
+                builder: (context) {
+                  final query = MediaQuery.of(context);
+                  return MediaQuery(
+                    data: query.copyWith(viewPadding: query.viewPadding.copyWith(bottom: query.padding.bottom)),
+                    child: body,
+                  );
+                },
+              ),
         bottomNavigationBar: wide
             ? null
-            : DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: context.colors.line)),
-                ),
+            : GlassNavigationBar(
                 child: NavigationBar(
                   selectedIndex: _index,
                   onDestinationSelected: _go,
+                  animationDuration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180),
                   destinations: [
                     for (final tab in _tabs)
                       NavigationDestination(icon: Icon(tab.icon), selectedIcon: Icon(tab.selected), label: tab.label),
@@ -156,25 +164,27 @@ class MorePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppDatabase>().auth;
-    Widget row(IconData icon, String title, Widget page) => ListTile(
-      leading: Icon(icon),
+    final c = context.colors;
+    Widget icon(IconData data) => SoftIcon(data, size: 36, background: c.fill, color: c.text2, iconSize: 19);
+    Widget row(IconData data, String title, Widget page) => ListTile(
+      leading: icon(data),
       title: Text(title),
-      trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
+      trailing: Icon(Icons.chevron_right, size: 20, color: c.text3),
       onTap: () => openPage(context, page),
     );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('More'),
-        actions: [
-          const RefreshButton(),
-          IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search),
-            onPressed: () => openPage(context, const SearchPage()),
-          ),
-        ],
-      ),
       body: PageBody(
+        bar: GlassAppBar(
+          title: const Text('More'),
+          actions: [
+            const RefreshButton(),
+            IconButton(
+              tooltip: 'Search',
+              icon: const Icon(Icons.search),
+              onPressed: () => openPage(context, const SearchPage()),
+            ),
+          ],
+        ),
         children: [
           RowGroup(
             children: [
@@ -186,14 +196,14 @@ class MorePage extends StatelessWidget {
               row(Icons.do_not_disturb_on_outlined, 'Work mode', const WorkModePage()),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.xxl),
           RowGroup(
             children: [
               ListTile(
-                leading: const Icon(Icons.settings_outlined),
+                leading: icon(Icons.settings_outlined),
                 title: const Text('Settings'),
                 subtitle: Text('${auth.name} · ${syncLabel(context.watch<SyncService>().state)}'),
-                trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
+                trailing: Icon(Icons.chevron_right, size: 20, color: c.text3),
                 onTap: () => openPage(context, const SettingsPage()),
               ),
             ],

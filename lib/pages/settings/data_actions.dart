@@ -12,6 +12,7 @@ import '../../controllers/safety.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../widgets/widgets.dart';
+import 'rows.dart';
 
 Future<void> exportData(BuildContext context) async {
   final db = context.read<AppDatabase>();
@@ -19,15 +20,18 @@ Future<void> exportData(BuildContext context) async {
     context,
     title: 'Export data',
     builder: (context) => [
-      const Text(
+      Text(
         'This makes one file with everything in your account. TaskPulse can import it on a computer or '
         'another phone.',
+        style: context.text.bodyMedium?.copyWith(color: context.colors.text2),
       ),
-      const SizedBox(height: 10),
-      Text(
-        'The file isn\'t protected: anyone who has it can read your tasks, notes and money records. Only saved '
-        'passwords stay encrypted.',
-        style: TextStyle(color: context.colors.warning),
+      const SizedBox(height: 14),
+      Callout(
+        icon: Icons.warning_amber_rounded,
+        tone: Tone.warning,
+        text:
+            'The file isn\'t protected: anyone who has it can read your tasks, notes and money records. Only saved '
+            'passwords stay encrypted.',
       ),
       const SizedBox(height: 20),
       FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Save to a folder')),
@@ -94,7 +98,7 @@ Future<void> importData(BuildContext context) async {
     message = 'That file couldn\'t be opened.';
   }
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showGlassDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,

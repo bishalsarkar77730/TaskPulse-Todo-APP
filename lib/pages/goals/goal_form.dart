@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/goals.dart';
+import '../../controllers/plant.dart';
 import '../../core/format.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
+import '../../widgets/living.dart';
 import '../../widgets/widgets.dart';
 import 'goal_actions.dart';
 
@@ -35,13 +37,15 @@ class _GoalFormState extends State<_GoalForm> {
   late final _target = TextEditingController(text: hasTarget(_old) ? plainNumber(toDouble(_old['target'])) : '');
   late final _current = TextEditingController(text: plainNumber(toDouble(_old['current'])));
   final _steps = TextEditingController();
+  late final _letter = TextEditingController(text: '${_old['letter'] ?? ''}');
+  late Species? _plant = Species.values.where((s) => s.name == _old['plant']).firstOrNull;
   late String _category = goalCategories.contains(_old['category']) ? _old['category'] as String : 'Other';
   late DateTime? _deadline = parseDeadline(_old);
   String? _titleError, _targetError, _currentError;
 
   @override
   void dispose() {
-    for (final c in [_title, _why, _description, _target, _current, _steps]) {
+    for (final c in [_title, _why, _description, _target, _current, _steps, _letter]) {
       c.dispose();
     }
     super.dispose();
@@ -70,6 +74,8 @@ class _GoalFormState extends State<_GoalForm> {
       'deadline': _deadline == null ? '' : dateKey(_deadline!),
       'target': target,
       'current': current,
+      'plant': _plant?.name ?? '',
+      'letter': _letter.text.trim(),
     };
     if (widget.goal case final goal? when data['deadline'] != (goal['deadline'] ?? '')) {
       if (!await mayPostpone(context, goals, goal, '${data['deadline']}')) {
@@ -138,6 +144,14 @@ class _GoalFormState extends State<_GoalForm> {
         ),
       ),
       Field(
+        'Living thing',
+        child: SpeciesPicker(
+          value: _plant,
+          auto: goalSpecies({'title': _title.text, 'category': _category}),
+          onChanged: (species) => setState(() => _plant = species),
+        ),
+      ),
+      Field(
         'Deadline (optional)',
         child: Row(
           spacing: 4,
@@ -188,6 +202,20 @@ class _GoalFormState extends State<_GoalForm> {
             controller: _current,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(errorText: _currentError),
+          ),
+        ),
+      if (!isComplete(_old) || '${_old['letter'] ?? ''}'.isEmpty)
+        Field(
+          'Letter to your future self (optional)',
+          child: TextField(
+            controller: _letter,
+            minLines: 2,
+            maxLines: 6,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: letterPrompt,
+              helperText: 'It stays sealed until you reach this goal.',
+            ),
           ),
         ),
       FilledButton(onPressed: _save, child: Text(widget.goal == null ? 'Add goal' : 'Save')),

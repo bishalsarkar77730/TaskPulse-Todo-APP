@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'focus_ring.dart';
 import 'labels.dart';
 
@@ -70,22 +71,19 @@ Future<void> showWorkSummary(BuildContext context, WorkRecord done, {bool return
           hint: '${clock(done.start)} to ${clock(done.end)}',
         ),
         if (apps.isNotEmpty) ...[
-          SectionTitle(count(done.held, 'notification held', 'notifications held')),
-          RowGroup(
+          SettingsGroup(
+            title: count(done.held, 'notification held', 'notifications held'),
+            inset: 16,
+            note: returnsLater
+                ? 'They come back at the time they were held until. This version of Android can\'t bring them back sooner.'
+                : 'They are back among your notifications.',
             children: [
               for (final app in apps)
                 ListTile(
                   title: Text(app.key),
-                  trailing: Text('${app.value}', style: context.text.titleSmall),
+                  trailing: Text('${app.value}', style: context.text.titleSmall?.copyWith(fontFeatures: tabular)),
                 ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            returnsLater
-                ? 'They come back at the time they were held until. This version of Android can\'t bring them back sooner.'
-                : 'They are back among your notifications.',
-            style: muted,
           ),
         ],
         const SizedBox(height: 20),

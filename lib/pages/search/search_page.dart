@@ -82,45 +82,93 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
+  static IconData _icon(SearchKind kind) => switch (kind) {
+    SearchKind.task => Icons.check_circle_outline,
+    SearchKind.note => Icons.description_outlined,
+    SearchKind.goal => Icons.flag_outlined,
+    SearchKind.habit => Icons.repeat,
+    SearchKind.reminder => Icons.notifications_none,
+    SearchKind.spend => Icons.receipt_long_outlined,
+    SearchKind.password => Icons.key_outlined,
+    SearchKind.bill => Icons.request_quote_outlined,
+    SearchKind.saving => Icons.savings_outlined,
+    SearchKind.account => Icons.account_balance_outlined,
+    SearchKind.emi => Icons.credit_card_outlined,
+    SearchKind.moneyGiven => Icons.handshake_outlined,
+  };
+
+  Text _marked(String text, TextStyle mark, {int maxLines = 1}) {
+    final query = _shown.toLowerCase(), lower = text.toLowerCase();
+    if (query.isEmpty || !lower.contains(query)) {
+      return Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis);
+    }
+    final spans = <TextSpan>[];
+    var from = 0;
+    for (var at = lower.indexOf(query); at >= 0; at = lower.indexOf(query, from)) {
+      if (at > from) spans.add(TextSpan(text: text.substring(from, at)));
+      spans.add(TextSpan(text: text.substring(at, at + query.length), style: mark));
+      from = at + query.length;
+    }
+    if (from < text.length) spans.add(TextSpan(text: text.substring(from)));
+    return Text.rich(
+      TextSpan(children: spans),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      titleSpacing: 0,
-      title: TextField(
-        controller: _field,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        style: context.text.bodyLarge,
-        decoration: const InputDecoration(
-          hintText: 'Search everything',
-          filled: false,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(vertical: 12),
-        ),
-        onChanged: _typed,
-        onSubmitted: (_) => _search(),
-      ),
-      actions: [
-        ListenableBuilder(
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      appBar: GlassAppBar(
+        large: false,
+        titleSpacing: (ModalRoute.of(context)?.impliesAppBarDismissal ?? false) ? 0 : Space.page,
+        title: ListenableBuilder(
           listenable: _field,
-          builder: (_, _) => _field.text.isEmpty
-              ? const SizedBox(width: 16)
-              : IconButton(
-                  tooltip: 'Clear',
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    _field.clear();
-                    _search();
-                  },
-                ),
+          builder: (context, _) => TextField(
+            controller: _field,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            style: context.text.bodyLarge,
+            decoration: InputDecoration(
+              hintText: 'Search everything',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              prefixIcon: Icon(Icons.search, size: 20, color: c.text3),
+              prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 44),
+              suffixIcon: _field.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear',
+                      icon: Icon(Icons.close, size: 20, color: c.text2),
+                      onPressed: () {
+                        _field.clear();
+                        _search();
+                      },
+                    ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Radii.pill),
+                borderSide: BorderSide(color: c.strokeStrong),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Radii.pill),
+                borderSide: BorderSide(color: c.strokeStrong),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Radii.pill),
+                borderSide: BorderSide(color: c.accent, width: 2),
+              ),
+            ),
+            onChanged: _typed,
+            onSubmitted: (_) => _search(),
+          ),
         ),
-      ],
-      bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
-    ),
-    body: _results(context.read<AppDatabase>()),
-  );
+        actions: const [SizedBox(width: 12)],
+      ),
+      body: _results(context.read<AppDatabase>()),
+    );
+  }
 
   Widget _results(AppDatabase db) {
     if (db.userId == null) return const SizedBox();
@@ -144,35 +192,59 @@ class _SearchPageState extends State<SearchPage> {
         children: [EmptyState(icon: Icons.search_off, title: 'No results', message: 'Nothing contains "$_shown".')],
       );
     }
+    final c = context.colors;
+    final mark = TextStyle(color: c.accentText, fontWeight: FontWeight.w600);
+    final quiet = TextStyle(color: c.text, fontWeight: FontWeight.w600);
     return PageBody(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      padding: const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 32),
       children: [
         for (final kind in SearchKind.values)
           if (hits.where((h) => h.kind == kind).toList() case final group when group.isNotEmpty) ...[
-            SectionTitle(kind.title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(_icon(kind), size: 17, color: c.faint),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        kind.title,
+                        style: context.text.labelMedium?.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: .2,
+                          color: c.text2,
+                        ),
+                      ),
+                    ),
+                  ),
+                  ExcludeSemantics(
+                    child: Text(
+                      '${group.length}',
+                      style: context.text.labelMedium?.copyWith(color: c.faint, fontFeatures: tabular),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             LazyRows(
               count: group.length,
               row: (context, i) => ListTile(
-                title: Text(group[i].label, maxLines: 2, overflow: TextOverflow.ellipsis),
-                subtitle: group[i].detail.isEmpty
-                    ? null
-                    : Text(
-                        group[i].detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: context.colors.muted),
-                      ),
-                trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
+                title: _marked(group[i].label, mark, maxLines: 2),
+                subtitle: group[i].detail.isEmpty ? null : _marked(group[i].detail, quiet),
+                trailing: Icon(Icons.chevron_right, size: 20, color: c.faint),
                 onTap: () => _open(group[i]),
               ),
             ),
           ],
         if (hits.length == RecordSearch.limit)
           Padding(
-            padding: const EdgeInsets.only(top: 16),
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
             child: Text(
               'Only the first ${RecordSearch.limit} results are shown. Type more to narrow it down.',
-              style: TextStyle(color: context.colors.muted),
+              style: context.text.bodySmall?.copyWith(fontSize: 13, color: c.faint),
             ),
           ),
       ],

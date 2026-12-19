@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../controllers/garden/garden.dart';
+import '../../controllers/garden/story.dart';
 import '../../controllers/habits.dart';
+import '../../controllers/plant.dart';
 import '../../controllers/reminders.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../services/notifications.dart';
+import '../../widgets/living.dart';
 import '../../widgets/moments.dart';
 import '../../widgets/widgets.dart';
 
@@ -37,9 +41,32 @@ Future<void> toggleHabit(BuildContext context, HabitsController habits, Json hab
     await habits.toggleCheckin(id, date);
     return;
   }
+  final was = habitPlant(habit, habits.today);
   await habits.toggleCheckin(id, date);
-  final stats = habits.stats(habits.get(id) ?? habit), streak = stats.currentStreak;
-  if (!isToday || !milestones.contains(streak) || !context.mounted) return;
+  final after = habits.get(id) ?? habit, plant = habitPlant(after, habits.today);
+  final stats = habits.stats(after), streak = stats.currentStreak;
+  if (!context.mounted) return;
+  if (!isToday || !milestones.contains(streak)) {
+    if (plant.comeback && !was.comeback) {
+      comebackTap();
+    } else if (plant.stage > was.stage) {
+      HapticFeedback.mediumImpact();
+    }
+    final record = isToday && streakMilestones.contains(streak);
+    if (!worthAMoment(was, plant) && !record) return;
+    final voice = habitVoice(after, habits.now(), name: context.read<AppDatabase>().auth.name);
+    await showPlantMoment(
+      context,
+      plant: plant,
+      title: plant.comeback && !was.comeback
+          ? 'It came back'
+          : plant.stage > was.stage
+          ? 'It just became ${withArticle(plant.stageName)}'
+          : 'That is ${streakText(habit, streak)}',
+      line: voice.line,
+    );
+    return;
+  }
   await Future<void>.delayed(motion(context, 600));
   if (!context.mounted) return;
   await celebrate(
@@ -108,6 +135,7 @@ class _HabitFormState extends State<_HabitForm> {
   late String _part = timesOfDay.contains(_old['time_of_day']) ? _old['time_of_day'] as String : '';
   late (int, int)? _time = parseTime(_old['reminder_time']);
   late bool _routine = isRoutine(_old);
+  late Species? _plant = Species.values.where((s) => s.name == _old['plant']).firstOrNull;
   String? _nameError, _durationError;
 
   @override
@@ -148,6 +176,7 @@ class _HabitFormState extends State<_HabitForm> {
         timeOfDay: _part,
         reminderTime: reminder,
         routine: _routine,
+        plant: _plant?.name ?? '',
       );
     } else {
       T? changed<T>(T value, Object? old) => value == old ? null : value;
@@ -161,6 +190,7 @@ class _HabitFormState extends State<_HabitForm> {
         timeOfDay: changed(_part, _old['time_of_day'] ?? ''),
         reminderTime: changed(reminder, _old['reminder_time'] ?? ''),
         routine: changed(_routine, isRoutine(_old)),
+        plant: changed(_plant?.name ?? '', _old['plant'] ?? ''),
       );
     }
     await service?.askOnce();
@@ -212,6 +242,14 @@ class _HabitFormState extends State<_HabitForm> {
                 style: muted,
               ),
             ],
+          ),
+        ),
+        Field(
+          'Living thing',
+          child: SpeciesPicker(
+            value: _plant,
+            auto: habitSpecies({'days': _days.toList()}),
+            onChanged: (species) => setState(() => _plant = species),
           ),
         ),
         Field(

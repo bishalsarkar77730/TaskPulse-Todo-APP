@@ -118,7 +118,7 @@ class SubmitButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
     style: destructive
-        ? FilledButton.styleFrom(backgroundColor: context.colors.negative, foregroundColor: context.colors.surface)
+        ? FilledButton.styleFrom(backgroundColor: context.colors.negative, foregroundColor: context.colors.onAccent)
         : null,
     onPressed: busy ? null : onPressed,
     child: busy

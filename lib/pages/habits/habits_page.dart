@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -6,11 +7,15 @@ import 'package:provider/provider.dart';
 
 import '../../controllers/cache.dart';
 import '../../controllers/habits.dart';
+import '../../controllers/plant.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../widgets/moments.dart';
+import '../../widgets/plant.dart';
 import '../../widgets/widgets.dart';
+import '../garden/garden_page.dart';
+import '../goals/progress_ring.dart';
 import 'habit_actions.dart';
 import 'habit_detail_page.dart';
 import 'heatmap.dart';
@@ -69,7 +74,6 @@ class _HabitsPageState extends State<HabitsPage> {
       ],
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Habits')),
       floatingActionButton: all.isEmpty
           ? null
           : FloatingActionButton.extended(
@@ -78,6 +82,7 @@ class _HabitsPageState extends State<HabitsPage> {
               label: const Text('Add habit'),
             ),
       body: PageBody(
+        bar: GlassAppBar(title: const Text('Habits')),
         children: [
           if (all.isEmpty)
             EmptyState(
@@ -87,7 +92,14 @@ class _HabitsPageState extends State<HabitsPage> {
               action: FilledButton(onPressed: () => showHabitForm(context), child: const Text('Add habit')),
             )
           else ...[
-            _Today(summary, habits.board(), routinesDone: routines.where((h) => habits.stats(h).checkedToday).length),
+            _Hero(
+              summary,
+              habits.board(),
+              routinesDone: routines.where((h) => habits.stats(h).checkedToday).length,
+              activity: db.cached('habits activity', habits.activity),
+              peak: all.length,
+              plants: [for (final h in all) habitPlant(h, habits.today)],
+            ),
             if (few && hasMotion(context))
               AnimatedSize(
                 duration: const Duration(milliseconds: 250),
@@ -113,20 +125,6 @@ class _HabitsPageState extends State<HabitsPage> {
                   row: (_, i) => _QuietHabit(habits, some[i], onToggle: () => _toggle(habits, some[i])),
                 ),
               ],
-            const SectionTitle('All habits'),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 12,
-                  children: [
-                    _Summary(summary),
-                    Heatmap(counts: db.cached('habits activity', habits.activity), peak: all.length),
-                  ],
-                ),
-              ),
-            ),
           ],
         ],
       ),
@@ -137,54 +135,193 @@ class _HabitsPageState extends State<HabitsPage> {
 void _open(BuildContext context, Json habit) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HabitDetailPage('${habit['id']}')));
 
-class _Today extends StatelessWidget {
-  const _Today(this.summary, this.board, {this.routinesDone = 0});
+class _Hero extends StatelessWidget {
+  const _Hero(
+    this.summary,
+    this.board, {
+    required this.routinesDone,
+    required this.activity,
+    required this.peak,
+    required this.plants,
+  });
+  final List<PlantState> plants;
   final HabitsSummary summary;
   final HabitsBoard board;
-  final int routinesDone;
+  final int routinesDone, peak;
+  final Map<DateTime, int> activity;
 
   @override
   Widget build(BuildContext context) {
-    final left = summary.leftToday, done = board.done.length + routinesDone;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 10,
-      children: [
-        Text(
-          left > 0
-              ? '$left left today'
-              : done > 0
-              ? 'All done for today'
-              : 'Nothing planned today',
-          style: context.text.headlineSmall,
+    final c = context.colors, left = summary.leftToday, done = board.done.length + routinesDone;
+    final planned = left + done;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    left > 0
+                        ? '$left left today'
+                        : done > 0
+                        ? 'All done for today'
+                        : 'Nothing planned today',
+                    style: context.text.headlineSmall,
+                  ),
+                ),
+                if (planned > 0) ...[
+                  const SizedBox(width: Space.lg),
+                  Semantics(
+                    label: '$done of $planned checked in',
+                    excludeSemantics: true,
+                    child: ProgressRing(
+                      value: done / planned,
+                      size: 60,
+                      thickness: 6,
+                      duration: 500,
+                      color: left == 0 ? c.positive : c.accent,
+                      child: Text('$done/$planned', style: context.text.titleSmall),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: Space.lg),
+              child: Divider(),
+            ),
+            _Streaks(summary),
+            const SizedBox(height: Space.xl),
+            Heatmap(counts: activity, peak: peak),
+            const SizedBox(height: Space.md),
+            _GardenStrip(plants),
+          ],
         ),
-        if (left + done > 0)
-          TweenAnimationBuilder(
-            tween: Tween(end: done / (left + done)),
-            duration: motion(context, 500),
-            curve: Curves.easeOut,
-            builder: (context, value, _) =>
-                LinearProgressIndicator(value: value, color: left == 0 ? context.colors.positive : null),
-          ),
-      ],
+      ),
     );
   }
 }
 
-class _Summary extends StatelessWidget {
-  const _Summary(this.summary);
+class _GardenStrip extends StatelessWidget {
+  const _GardenStrip(this.plants);
+  final List<PlantState> plants;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final needs = plants.where((p) => !p.recovering && p.health <= 2).length;
+    return Semantics(
+      button: true,
+      label: 'Open your garden. ${plants.length} plants${needs > 0 ? ', $needs need you' : ''}',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Radii.control),
+        onTap: () => openGarden(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final fit = max(1, (box.maxWidth / 34).floor());
+                    return Row(
+                      children: [
+                        for (final p in plants.take(fit)) SizedBox(width: 34, child: SmallPlant(p, size: 40, label: false)),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              Text('Garden', style: context.text.labelLarge?.copyWith(color: c.accentText)),
+              Icon(Icons.chevron_right, color: c.accentText),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Streaks extends StatelessWidget {
+  const _Streaks(this.summary);
   final HabitsSummary summary;
 
   @override
-  Widget build(BuildContext context) => Text(
-    [
-      summary.bestStreak > 0
-          ? 'Longest current streak: ${countDays(summary.bestStreak)}, ${summary.bestName}'
-          : 'No active streak',
-      '${percent(summary.rate30)} of the last 30 days',
-    ].join(' · '),
-    style: context.text.bodySmall?.copyWith(color: context.colors.muted),
-  );
+  Widget build(BuildContext context) {
+    final c = context.colors, best = summary.bestStreak;
+    final label = context.text.labelMedium?.copyWith(color: c.faint);
+    final big = context.text.headlineLarge?.copyWith(fontSize: 30, letterSpacing: -0.8, height: 1.1);
+    final unit = context.text.titleSmall?.copyWith(color: c.text2, fontWeight: FontWeight.w500);
+    Widget metric(String title, Widget value, Widget? caption) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(title, style: label),
+        value,
+        ?caption,
+      ],
+    );
+    final streak = metric(
+      'Longest current streak',
+      best > 0
+          ? Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '$best',
+                    style: big?.copyWith(color: c.accentText),
+                  ),
+                  TextSpan(text: best == 1 ? ' day' : ' days', style: unit),
+                ],
+              ),
+            )
+          : Text('No active streak', style: context.text.titleMedium?.copyWith(color: c.text2)),
+      best > 0 && summary.bestName.isNotEmpty
+          ? RichText(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textScaler: MediaQuery.textScalerOf(context),
+              text: TextSpan(
+                text: summary.bestName,
+                style: context.text.bodySmall?.copyWith(color: c.text2),
+              ),
+            )
+          : null,
+    );
+    final rate = metric(
+      'Last 30 days',
+      Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: percent(summary.rate30).replaceAll('%', ''), style: big),
+            TextSpan(text: '%', style: unit),
+          ],
+        ),
+      ),
+      Text('of planned days', style: context.text.bodySmall?.copyWith(color: c.text2)),
+    );
+    return LayoutBuilder(
+      builder: (context, size) {
+        if (size.maxWidth < 280 || MediaQuery.textScalerOf(context).scale(10) > 15) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: Space.lg, children: [streak, rate]);
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: streak),
+              const VerticalDivider(width: 33),
+              Expanded(child: rate),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _OpenHabit extends StatelessWidget {
@@ -198,8 +335,15 @@ class _OpenHabit extends StatelessWidget {
     child: InkWell(
       onTap: () => _open(context, habit),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-        child: HabitToday(habits, habit, title: '${habit['name'] ?? ''}', onToggle: onToggle),
+        padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
+        child: HabitToday(
+          habits,
+          habit,
+          title: '${habit['name'] ?? ''}',
+          onToggle: onToggle,
+          check: 52,
+          leading: SmallPlant(habitPlant(habit, habits.today)),
+        ),
       ),
     ),
   );
@@ -217,6 +361,7 @@ class _QuietHabit extends StatelessWidget {
     final next = habits.nextDay(habit), tomorrow = next.difference(habits.today).inDays == 1;
     return ListTile(
       onTap: () => _open(context, habit),
+      leading: SmallPlant(habitPlant(habit, habits.today), size: 40),
       title: Text(name),
       subtitle: Text(
         stats.checkedToday
@@ -246,6 +391,7 @@ class _RoutineHabit extends StatelessWidget {
     final stats = habits.stats(habit), name = '${habit['name'] ?? ''}';
     return ListTile(
       onTap: () => _open(context, habit),
+      leading: SmallPlant(habitPlant(habit, habits.today), size: 40),
       title: Text(name),
       subtitle: Text(
         [
@@ -267,11 +413,21 @@ class _RoutineHabit extends StatelessWidget {
 }
 
 class HabitToday extends StatelessWidget {
-  const HabitToday(this.habits, this.habit, {super.key, required this.title, required this.onToggle});
+  const HabitToday(
+    this.habits,
+    this.habit, {
+    super.key,
+    required this.title,
+    required this.onToggle,
+    this.check = 64,
+    this.leading,
+  });
   final HabitsController habits;
   final Json habit;
   final String title;
   final VoidCallback onToggle;
+  final double check;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +443,7 @@ class HabitToday extends StatelessWidget {
     return Row(
       spacing: 12,
       children: [
-        if (tonight) NumberRing(from: streak, to: 0, whole: streak, size: 48),
+        if (tonight) NumberRing(from: streak, to: 0, whole: streak, size: 48) else ?leading,
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,6 +458,7 @@ class HabitToday extends StatelessWidget {
           label: '${stats.checkedToday ? 'Undo today\'s check-in' : 'Check in for today'}: ${habit['name'] ?? ''}',
           checked: stats.checkedToday,
           onTap: onToggle,
+          size: check,
         ),
       ],
     );

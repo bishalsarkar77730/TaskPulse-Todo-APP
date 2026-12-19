@@ -27,4 +27,13 @@
             android:targetClass="io.github.bishalsarkar77730.taskpulse.MainActivity"
             android:targetPackage="io.github.bishalsarkar77730.taskpulse"/>
     </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_scratchpad"
+        android:shortcutId="scratchpad"
+        android:shortcutShortLabel="@string/scratchpad">
+        <intent
+            android:action="io.github.bishalsarkar77730.taskpulse.scratchpad"
+            android:targetClass="io.github.bishalsarkar77730.taskpulse.MainActivity"
+            android:targetPackage="io.github.bishalsarkar77730.taskpulse"/>
+    </shortcut>
 </shortcuts>

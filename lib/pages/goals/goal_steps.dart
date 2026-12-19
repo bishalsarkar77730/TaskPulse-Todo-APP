@@ -25,6 +25,13 @@ class GoalSteps extends StatelessWidget {
           Card(
             child: ReorderableListView(
               shrinkWrap: true,
+              proxyDecorator: (child, _, _) => Material(
+                color: context.colors.surface,
+                elevation: 6,
+                shadowColor: context.colors.shadow,
+                borderRadius: const BorderRadius.all(cardRadius),
+                child: child,
+              ),
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
               onReorderItem: (from, to) => goals.moveStep(id, '${steps[from]['id']}', to - from),
@@ -84,7 +91,7 @@ class _StepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors, done = isDone(step);
     return Material(
-      color: c.surface,
+      type: MaterialType.transparency,
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: last ? null : Border(bottom: BorderSide(color: c.line)),
@@ -99,7 +106,9 @@ class _StepRow extends StatelessWidget {
                 horizontalTitleGap: 4,
                 title: Text(
                   _text,
-                  style: done ? TextStyle(color: c.muted, decoration: TextDecoration.lineThrough) : null,
+                  style: done
+                      ? TextStyle(color: c.faint, decoration: TextDecoration.lineThrough, decorationColor: c.faint)
+                      : null,
                 ),
                 onChanged: (value) {
                   if (value!) HapticFeedback.mediumImpact();

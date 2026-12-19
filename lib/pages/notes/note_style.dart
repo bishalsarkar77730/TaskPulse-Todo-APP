@@ -44,7 +44,7 @@ DefaultStyles noteStyles(BuildContext context) {
         return HorizontalSpacing(indent + (list == null ? 0 : numberWidth(16, list == Attribute.ol ? count : 1)), 0);
       },
     ),
-    link: TextStyle(color: c.accent, decoration: TextDecoration.underline, decorationColor: c.accent),
+    link: TextStyle(color: c.accentText, decoration: TextDecoration.underline, decorationColor: c.accentText),
     small: const TextStyle(),
     color: c.text,
   );

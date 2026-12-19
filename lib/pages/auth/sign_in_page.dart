@@ -90,18 +90,28 @@ class _SignInPageState extends State<SignInPage> {
         child: LayoutBuilder(
           builder: (context, size) => SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: (size.maxHeight - 64).clamp(0, double.infinity)),
+              constraints: BoxConstraints(minHeight: (size.maxHeight - 48).clamp(0, double.infinity)),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: AutofillGroup(
-                    key: ValueKey(_mode),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: _mode == _Mode.welcome ? _welcome() : _form(),
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: GlassSurface(
+                    level: Glass.panel,
+                    shadow: true,
+                    radius: const BorderRadius.all(Radius.circular(24)),
+                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+                    child: AutofillGroup(
+                      key: ValueKey(_mode),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const _Brand(),
+                          const SizedBox(height: 22),
+                          ..._mode == _Mode.welcome ? _welcome() : _form(),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -114,12 +124,12 @@ class _SignInPageState extends State<SignInPage> {
   );
 
   Widget _intro(String text) => Padding(
-    padding: const EdgeInsets.only(top: 6, bottom: 24),
-    child: Text(text, style: context.text.bodyLarge?.copyWith(color: context.colors.muted)),
+    padding: const EdgeInsets.only(top: 8, bottom: 24),
+    child: Text(text, style: context.text.bodyMedium?.copyWith(color: context.colors.muted)),
   );
 
   List<Widget> _welcome() => [
-    Text('TaskPulse', style: context.text.headlineSmall),
+    Text('Everything, in one calm place', style: context.text.headlineMedium),
     _intro('Tasks, notes, money, reminders and passwords in one place. Free, and your data stays yours.'),
     RowGroup(
       children: [
@@ -141,12 +151,13 @@ class _SignInPageState extends State<SignInPage> {
 
   Widget _choice(IconData icon, String title, String detail, _Mode mode) => ListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    leading: Icon(icon),
-    title: Text(title, style: context.text.titleMedium),
+    leading: SoftIcon(icon, size: 40, iconSize: 20),
+    title: Text(title, style: context.text.titleSmall?.copyWith(fontSize: 15.5)),
     subtitle: Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text(detail, style: TextStyle(color: context.colors.muted)),
+      child: Text(detail, style: context.text.bodySmall?.copyWith(color: context.colors.muted, fontSize: 13.5)),
     ),
+    trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.text3),
     onTap: () => _go(mode),
   );
 
@@ -157,7 +168,7 @@ class _SignInPageState extends State<SignInPage> {
         _Mode.register => 'Create an account',
         _Mode.database => 'Use your computer\'s account',
         _ => 'Sign in',
-      }, style: context.text.headlineSmall),
+      }, style: context.text.headlineMedium),
       _intro(switch (_mode) {
         _Mode.register => 'It stays on this phone until you connect a database in Settings.',
         _Mode.database => 'Both devices share your data through a database you own.',
@@ -250,4 +261,26 @@ class _SignInPageState extends State<SignInPage> {
       child: Text(text),
     ),
   );
+}
+
+class _Brand extends StatelessWidget {
+  const _Brand();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(10)),
+          child: Icon(Icons.done_all_rounded, size: 20, color: c.onAccent),
+        ),
+        const SizedBox(width: 10),
+        Flexible(child: Text('TaskPulse', style: context.text.titleMedium?.copyWith(letterSpacing: -0.2))),
+      ],
+    );
+  }
 }

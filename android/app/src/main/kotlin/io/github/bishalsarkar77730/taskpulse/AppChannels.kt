@@ -11,6 +11,7 @@ class AppChannels(context: Context, messenger: BinaryMessenger) {
     private val sms = SmsChannel(context, messenger)
     private val voice = VoiceChannel(context, messenger)
     private val money = MoneyWidgetChannel(context, messenger)
+    private val pdf = PdfChannel(messenger)
 
     fun attach(activity: MainActivity) {
         work.activity = activity
@@ -38,5 +39,6 @@ class AppChannels(context: Context, messenger: BinaryMessenger) {
         sms.close()
         voice.close()
         money.close()
+        pdf.close()
     }
 }

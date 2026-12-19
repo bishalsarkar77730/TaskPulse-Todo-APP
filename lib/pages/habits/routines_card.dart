@@ -89,7 +89,12 @@ class _RoutinesCardState extends State<RoutinesCard> {
         children: [
           Transform.translate(
             offset: const Offset(-12, 0),
-            child: Checkbox(value: checked, semanticLabel: name, onChanged: (_) => toggleHabit(context, habits, habit)),
+            child: Checkbox(
+              shape: const CircleBorder(),
+              value: checked,
+              semanticLabel: name,
+              onChanged: (_) => toggleHabit(context, habits, habit),
+            ),
           ),
           Expanded(
             child: ExcludeSemantics(

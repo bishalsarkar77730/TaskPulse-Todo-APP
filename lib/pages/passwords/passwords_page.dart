@@ -9,6 +9,7 @@ import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../services/privacy.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'entry_sheets.dart';
 import 'lock_screen.dart';
 
@@ -67,14 +68,34 @@ class _EntryListState extends State<_EntryList> {
     final found = db.cached(('passwords', words), () => vault.entries(words));
     final entries = only == null ? found : [...found.where((e) => health['${e['id']}']?.contains(only) ?? false)];
     final none = found.isEmpty && words.isEmpty;
+    final bar = GlassAppBar(
+      title: const Text('Passwords'),
+      actions: [
+        IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock_outline), onPressed: vault.lock),
+        const SizedBox(width: 4),
+      ],
+    );
+    final Widget? empty = none
+        ? const EmptyState(
+            icon: Icons.key_outlined,
+            title: 'No passwords saved',
+            message: 'Add your first login. Its password is encrypted before it is saved.',
+          )
+        : entries.isEmpty && only != null
+        ? EmptyState(
+            icon: Icons.verified_user_outlined,
+            title: 'Nothing to fix here',
+            message: 'No ${only.label.toLowerCase()} passwords match.',
+            action: TextButton(onPressed: () => setState(() => _only = null), child: const Text('Show all')),
+          )
+        : entries.isEmpty
+        ? const EmptyState(
+            icon: Icons.search,
+            title: 'No matches',
+            message: 'Try a different service, username or website.',
+          )
+        : null;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Passwords'),
-        actions: [
-          IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock_outline), onPressed: vault.lock),
-          const SizedBox(width: 4),
-        ],
-      ),
       floatingActionButton: FloatingActionButton(
         heroTag: null,
         tooltip: 'Add password',
@@ -83,45 +104,33 @@ class _EntryListState extends State<_EntryList> {
       ),
       body: LayoutBuilder(
         builder: (context, size) {
-          final side = ((size.maxWidth - 720) / 2).clamp(0.0, double.infinity);
-          return ListView.builder(
+          final side = ((size.maxWidth - 720) / 2).clamp(0.0, double.infinity) + Space.page;
+          final insets = MediaQuery.paddingOf(context);
+          return CustomScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: pagePadding + EdgeInsets.symmetric(horizontal: side),
-            itemCount: entries.isEmpty ? 2 : entries.length + 1,
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return none
-                    ? const SizedBox()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_healthCard(context, healthCounts(health)), _searchField()],
-                      );
-              }
-              if (none) {
-                return const EmptyState(
-                  icon: Icons.key_outlined,
-                  title: 'No passwords saved',
-                  message: 'Add your first login. Its password is encrypted before it is saved.',
-                );
-              }
-              if (entries.isEmpty && only != null) {
-                return EmptyState(
-                  icon: Icons.verified_user_outlined,
-                  title: 'Nothing to fix here',
-                  message: 'No ${only.label.toLowerCase()} passwords match.',
-                  action: TextButton(onPressed: () => setState(() => _only = null), child: const Text('Show all')),
-                );
-              }
-              if (entries.isEmpty) {
-                return const EmptyState(
-                  icon: Icons.search,
-                  title: 'No matches',
-                  message: 'Try a different service, username or website.',
-                );
-              }
-              final entry = entries[i - 1];
-              return _row(context, entry, health['${entry['id']}'] ?? const {});
-            },
+            slivers: [
+              GlassSliverBar(bar),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!none) ...[_healthCard(context, healthCounts(health)), _searchField()],
+                      ?empty,
+                    ],
+                  ),
+                ),
+              ),
+              if (entries.isNotEmpty)
+                LazyRows(
+                  count: entries.length,
+                  keyOf: (i) => ValueKey(entries[i]['id']),
+                  padding: EdgeInsets.fromLTRB(side, 0, side, 0),
+                  row: (context, i) => _row(context, entries[i], health['${entries[i]['id']}'] ?? const {}),
+                ),
+              SliverToBoxAdapter(child: SizedBox(height: 96 + insets.bottom)),
+            ],
           );
         },
       ),
@@ -154,39 +163,52 @@ class _EntryListState extends State<_EntryList> {
 
   Widget _healthCard(BuildContext context, Map<PasswordFlag, int> counts) {
     final c = context.colors, problems = counts.values.any((n) => n > 0);
+    final tone = toneColors(c, problems ? Tone.warning : Tone.positive);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(
-                    problems ? Icons.shield_outlined : Icons.verified_user_outlined,
-                    size: 20,
-                    color: problems ? c.warning : c.positive,
+                  if (roomyText(context)) ...[
+                    SoftIcon(
+                      problems ? Icons.shield_outlined : Icons.verified_user_outlined,
+                      size: 40,
+                      iconSize: 20,
+                      color: tone.fg,
+                      background: tone.bg,
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Password health', style: context.text.titleMedium),
+                        const SizedBox(height: 2),
+                        Text(
+                          problems ? healthSummary(counts) : 'No reused, weak or old passwords.',
+                          style: context.text.bodyMedium?.copyWith(color: c.text2, fontFeatures: tabular),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Password health', style: context.text.titleMedium)),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                problems ? healthSummary(counts) : 'No reused, weak or old passwords.',
-                style: context.text.bodyMedium?.copyWith(color: c.muted),
-              ),
               if (problems) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 8,
                   children: [
                     for (final flag in PasswordFlag.values)
                       if ((counts[flag] ?? 0) > 0 || _only == flag)
                         FilterChip(
+                          avatar: Icon(_flagIcon(flag), size: 16),
                           label: Text('${flag.label} ${counts[flag] ?? 0}'),
                           tooltip: 'Show only ${flag.label.toLowerCase()} passwords',
                           selected: _only == flag,
@@ -205,39 +227,62 @@ class _EntryListState extends State<_EntryList> {
     );
   }
 
-  Widget _row(BuildContext context, Json entry, Set<PasswordFlag> flags) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.only(left: 14, right: 4),
-        title: Text('${entry['service']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-        titleTextStyle: context.text.titleMedium,
-        subtitle: flags.isEmpty
-            ? Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final flag in PasswordFlag.values)
-                        if (flags.contains(flag))
-                          Tag(flag.label, tone: flag == PasswordFlag.old ? Tone.warning : Tone.negative),
-                    ],
-                  ),
-                ],
-              ),
-        subtitleTextStyle: context.text.bodyMedium?.copyWith(color: context.colors.muted),
-        trailing: IconButton(
-          tooltip: 'Copy password',
-          icon: const Icon(Icons.copy, size: 20),
-          onPressed: () => _copy('${entry['id']}'),
+  static IconData _flagIcon(PasswordFlag flag) => switch (flag) {
+    PasswordFlag.reused => Icons.repeat,
+    PasswordFlag.weak => Icons.lock_open_outlined,
+    PasswordFlag.old => Icons.history,
+  };
+
+  Widget _row(BuildContext context, Json entry, Set<PasswordFlag> flags) {
+    final c = context.colors, service = '${entry['service']}'.trim();
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 14, right: 4),
+      horizontalTitleGap: 14,
+      leading: ExcludeSemantics(
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: c.fill,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.stroke),
+          ),
+          child: Text(
+            service.isEmpty ? '?' : service.characters.first.toUpperCase(),
+            style: context.text.titleMedium?.copyWith(color: c.text2),
+          ),
         ),
-        onTap: () => showEntry(context, widget.vault, '${entry['id']}'),
       ),
-    ),
-  );
+      title: Text('${entry['service']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: flags.isEmpty
+          ? Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${entry['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final flag in PasswordFlag.values)
+                      if (flags.contains(flag))
+                        Tag(
+                          flag.label,
+                          icon: _flagIcon(flag),
+                          tone: flag == PasswordFlag.old ? Tone.warning : Tone.negative,
+                        ),
+                  ],
+                ),
+              ],
+            ),
+      trailing: IconButton(
+        tooltip: 'Copy password',
+        icon: Icon(Icons.copy_rounded, size: 20, color: c.text2),
+        onPressed: () => _copy('${entry['id']}'),
+      ),
+      onTap: () => showEntry(this.context, widget.vault, '${entry['id']}'),
+    );
+  }
 }

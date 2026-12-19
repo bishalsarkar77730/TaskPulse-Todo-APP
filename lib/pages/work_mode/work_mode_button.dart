@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'end_early_page.dart';
 import 'labels.dart';
 import 'summary.dart';
@@ -49,13 +50,14 @@ class WorkModeButton extends StatelessWidget {
       context,
       title: 'Turn on',
       builder: (context) => [
-        RowGroup(
+        SettingsGroup(
+          inset: 16,
           children: [
             for (final m in work.modes)
               ListTile(
                 title: Text(m.name),
-                subtitle: Text(sentence(lengthLabel(m)), style: TextStyle(color: context.colors.muted)),
-                trailing: m.id == work.mode.id ? Icon(Icons.check, color: context.colors.accent) : null,
+                subtitle: Text(sentence(lengthLabel(m))),
+                trailing: m.id == work.mode.id ? Icon(Icons.check_rounded, color: context.colors.accentText) : null,
                 onTap: () => Navigator.pop(context, (mode: m)),
               ),
           ],
@@ -113,7 +115,7 @@ class WorkModeButton extends StatelessWidget {
                           margin: const EdgeInsets.symmetric(horizontal: 4),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: resting || attention ? c.raised : c.accentSoft,
+                            color: resting || attention ? c.fill : c.accentSoft,
                             border: Border.all(color: color),
                             borderRadius: BorderRadius.circular(20),
                           ),

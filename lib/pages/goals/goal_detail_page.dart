@@ -4,17 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../controllers/garden/garden.dart';
+import '../../controllers/garden/rings.dart';
+import '../../controllers/garden/story.dart';
 import '../../controllers/goals.dart';
+import '../../controllers/plant.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
+import '../../widgets/living.dart';
 import '../../widgets/moments.dart';
 import '../../widgets/widgets.dart';
+import '../garden/rings.dart';
 import 'goal_actions.dart';
 import 'goal_check_ins.dart';
 import 'goal_form.dart';
 import 'goal_steps.dart';
+import 'progress_ring.dart';
 
 class DeadlineTag extends StatelessWidget {
   const DeadlineTag(this.status, {super.key});
@@ -37,13 +44,8 @@ class GoalBar extends StatelessWidget {
   final Json goal;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder(
-    tween: Tween(end: goalProgress(goal)),
-    duration: motion(context, 700),
-    curve: Curves.easeInOut,
-    builder: (context, value, _) =>
-        LinearProgressIndicator(value: value, color: isComplete(goal) ? context.colors.positive : null),
-  );
+  Widget build(BuildContext context) =>
+      ProgressLine(value: goalProgress(goal), color: isComplete(goal) ? context.colors.positive : null);
 }
 
 class GoalDetailPage extends StatelessWidget {
@@ -55,7 +57,7 @@ class GoalDetailPage extends StatelessWidget {
     final goals = GoalsController(context.watch<AppDatabase>()), goal = goals.get(id);
     if (goal == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: const GlassAppBar(large: false),
         body: const EmptyState(
           icon: Icons.flag_outlined,
           title: 'Goal deleted',
@@ -68,94 +70,154 @@ class GoalDetailPage extends StatelessWidget {
     final description = '${goal['description'] ?? ''}'.trim();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Goal'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit goal',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => showGoalForm(context, goal),
-          ),
-          IconButton(
-            tooltip: 'Delete goal',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => deleteGoal(context, goals, goal, () => Navigator.pop(context)),
-          ),
-        ],
-      ),
       body: PageBody(
+        bar: GlassAppBar(
+          large: false,
+          title: const Text('Goal'),
+          actions: [
+            IconButton(
+              tooltip: 'Edit goal',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => showGoalForm(context, goal),
+            ),
+            IconButton(
+              tooltip: 'Delete goal',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => deleteGoal(context, goals, goal, () => Navigator.pop(context)),
+            ),
+          ],
+        ),
         children: [
-          Text('${goal['title'] ?? ''}', style: context.text.headlineSmall),
-          const SizedBox(height: 8),
+          Text('${goal['title'] ?? ''}', style: context.text.headlineMedium),
+          const SizedBox(height: Space.md),
           Wrap(
             spacing: 8,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Tag('${goal['category'] ?? 'Other'}'),
+              Tag('${goal['category'] ?? 'Other'}', icon: Icons.sell_outlined),
               if (status.kind != DeadlineKind.none) DeadlineTag(status),
               if (deadline != null && status.kind != DeadlineKind.later)
                 Text('Due ${DateFormat('d MMM yyyy').format(deadline)}', style: small),
             ],
           ),
-          if (goalWhy(goal) case final why when why.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text('Why it matters', style: small),
-            Text(why, style: context.text.bodyLarge),
-          ],
-          if (description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(description)),
+          if (description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.md),
+              child: Text(description, style: context.text.bodyMedium?.copyWith(color: c.text2)),
+            ),
+          const SizedBox(height: Space.xl),
+          _Hero(goals, goal),
           if (nudge(goal, goals.now()) case final hint?) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: Space.md),
             _Nudge(goals, goal, hint.text),
           ],
+          LetterCard(goals, goal),
+          if (goalOnThisDay(goal, goals.now()) case final memory?) OnThisDayCard(memory),
           _NextStep(goals, goal),
-          const SectionTitle('Progress'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text('${goalPercent(goal)}%', style: context.text.headlineSmall),
-                      Text(progressText(goal), style: TextStyle(color: c.muted)),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  GoalBar(goal),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => checkInGoal(context, goals, goal),
-                        icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('Check in'),
-                      ),
-                      Text(checkInSummary(goal, goals.now()), style: small),
-                    ],
-                  ),
-                  if (hasTarget(goal)) ...[
-                    const SizedBox(height: 16),
-                    _CurrentValue(goals, id, toDouble(goal['current']), key: ValueKey(toDouble(goal['current']))),
-                    if (stepsOf(goal).isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text('Steps don\'t change the percentage while there is a target.', style: small),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ),
           GoalCheckIns(goals, goal),
           GoalSteps(goals, goal),
+          StoryTimeline(goalStory(goal, goals.now()), today: goals.now()),
+          if (goalRings(goal, goals.now()) case final rings when rings.isNotEmpty) ...[
+            const SectionTitle('Growth rings'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Center(child: GrowthRings(rings)),
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero(this.goals, this.goal);
+  final GoalsController goals;
+  final Json goal;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, id = '${goal['id']}', done = isComplete(goal), now = goals.now();
+    final small = context.text.bodySmall?.copyWith(color: c.text2);
+    final plant = goalPlant(goal, now), today = todaysCheckIn(goal, now);
+    final name = context.read<AppDatabase>().auth.name;
+    final facts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          spacing: 10,
+          children: [
+            Text(
+              '${goalPercent(goal)}%',
+              style: context.text.displaySmall?.copyWith(
+                fontSize: 30,
+                letterSpacing: -0.8,
+                color: done ? c.positive : c.text,
+              ),
+            ),
+            Flexible(child: Text(progressText(goal), style: context.text.titleSmall?.copyWith(color: c.text2))),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ProgressLine(value: goalProgress(goal), color: done ? c.positive : null),
+        const SizedBox(height: 8),
+        Text(checkInSummary(goal, now), style: small),
+      ],
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final roomy = size.maxWidth >= 290 && MediaQuery.textScalerOf(context).scale(10) <= 13;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LivingHero(
+                  plant: plant,
+                  voice: goalVoice(goal, now, name: name),
+                  why: goalWhy(goal).trim(),
+                  size: roomy ? 150 : 136,
+                ),
+                const SizedBox(height: Space.lg),
+                facts,
+                const SizedBox(height: Space.xl),
+                if (today == null)
+                  FilledButton.icon(
+                    onPressed: () => checkInGoal(context, goals, goal),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    icon: const Icon(Icons.water_drop_outlined),
+                    label: const Text('Check in'),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: () => checkInGoal(context, goals, goal),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), foregroundColor: c.positive),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Checked in today'),
+                  ),
+                if (hasTarget(goal)) ...[
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: Space.lg),
+                    child: Divider(),
+                  ),
+                  _CurrentValue(goals, id, toDouble(goal['current']), key: ValueKey(toDouble(goal['current']))),
+                  if (stepsOf(goal).isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text('Steps don\'t change the percentage while there is a target.', style: small),
+                    ),
+                ],
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -191,11 +253,12 @@ class _NextStepState extends State<_NextStep> {
   Widget build(BuildContext context) {
     final next = _ticked ?? nextStep(widget.goal), id = next.id;
     if (next.text.isEmpty) return const SizedBox();
+    final c = context.colors;
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: Space.md),
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+          padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
           child: AnimatedSwitcher(
             duration: motion(context, 250),
             child: Row(
@@ -205,15 +268,20 @@ class _NextStepState extends State<_NextStep> {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 3,
+                    spacing: 4,
                     children: [
-                      Text('Next step', style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+                      Text('Next step', style: context.text.labelMedium?.copyWith(color: c.accentText)),
                       Text(next.text, style: context.text.titleMedium),
                     ],
                   ),
                 ),
                 if (id != null)
-                  CheckCircle(label: 'Tick step: ${next.text}', checked: _ticked != null, onTap: () => _tick(next)),
+                  CheckCircle(
+                    label: 'Tick step: ${next.text}',
+                    checked: _ticked != null,
+                    onTap: () => _tick(next),
+                    size: 52,
+                  ),
               ],
             ),
           ),
@@ -241,26 +309,42 @@ class _Nudge extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: context.colors.raised,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$text A smaller step or a new date can help.'),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
-            children: [
-              TextButton(onPressed: () => _smallerStep(context), child: const Text('Add a smaller step')),
-              TextButton(onPressed: () => _newDate(context), child: const Text('New date')),
-            ],
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Card(
+      color: c.warningSoft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(Icons.tips_and_updates_outlined, size: 20, color: c.warning),
+                ),
+                Expanded(child: Text('$text A smaller step or a new date can help.')),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 24),
+              child: Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(onPressed: () => _smallerStep(context), child: const Text('Add a smaller step')),
+                  TextButton(onPressed: () => _newDate(context), child: const Text('New date')),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CurrentValue extends StatefulWidget {

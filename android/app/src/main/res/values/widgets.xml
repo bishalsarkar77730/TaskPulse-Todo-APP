@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_raised">#F1EFEB</color>
-    <color name="widget_line">#E4E1DB</color>
-    <color name="widget_text">#1E1D1B</color>
-    <color name="widget_muted">#66625B</color>
-    <color name="widget_accent">#B85432</color>
-    <color name="widget_accent_soft">#F5E6DF</color>
+    <color name="widget_surface">#FCFBF9</color>
+    <color name="widget_raised">#EFEEEA</color>
+    <color name="widget_line">#E3E2DE</color>
+    <color name="widget_text">#16171B</color>
+    <color name="widget_muted">#4A4D57</color>
+    <color name="widget_accent">#C2501F</color>
+    <color name="widget_accent_soft">#FCEBE2</color>
     <dimen name="widget_radius">20dp</dimen>
     <string name="widget_today">Today</string>
     <string name="widget_today_about">Today\'s tasks. Tick them off from the home screen.</string>
@@ -20,4 +20,5 @@
     <string name="add_task">Add task</string>
     <string name="add_expense">Add expense</string>
     <string name="new_note">New note</string>
+    <string name="scratchpad">Scratchpad</string>
 </resources>

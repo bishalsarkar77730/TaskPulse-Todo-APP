@@ -25,14 +25,97 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
     body: context.select((AppDatabase db) => db.userId == null)
-        ? null
+        ? const PageBody(
+            bar: GlassAppBar(title: Text('Settings')),
+            children: [],
+          )
         : const PageBody(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 40),
-            children: [_Account(), _Sync(), _Appearance(), NotificationsSection(), _Money(), _Data(), _About()],
+            bar: GlassAppBar(title: Text('Settings')),
+            padding: EdgeInsets.fromLTRB(Space.page, 4, Space.page, 48),
+            children: [
+              _Profile(),
+              _Sync(),
+              _Appearance(),
+              NotificationsSection(),
+              _Money(),
+              _Data(),
+              _About(),
+              _Account(),
+            ],
           ),
   );
+}
+
+class _Profile extends StatelessWidget {
+  const _Profile();
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AppDatabase>().auth, c = context.colors;
+    final initials = auth.name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .take(2)
+        .map((word) => word.characters.first.toUpperCase())
+        .join();
+    return Card(
+      child: InkWell(
+        onTap: () => editProfile(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+          child: Row(
+            children: [
+              ExcludeSemantics(
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: c.accentSoft,
+                    border: Border.all(color: c.accent.withValues(alpha: .22)),
+                  ),
+                  child: initials.isEmpty
+                      ? Icon(Icons.person_outline, color: c.accentText)
+                      : Text(
+                          initials,
+                          style: context.text.titleMedium?.copyWith(color: c.accentText, letterSpacing: .4),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      auth.name.isEmpty ? 'Your profile' : auth.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.titleLarge?.copyWith(fontSize: 19),
+                    ),
+                    if (auth.email.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        auth.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.bodyMedium?.copyWith(color: c.text2),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.edit_outlined, size: 20, color: c.faint, semanticLabel: 'Edit profile'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Account extends StatefulWidget {
@@ -63,32 +146,21 @@ class _AccountState extends State<_Account> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final auth = context.watch<AppDatabase>().auth;
-    return Column(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: SettingsGroup(
+      title: 'Account',
       children: [
-        const SectionTitle('Account'),
-        RowGroup(
-          children: [
-            SettingsRow(
-              Icons.person_outline,
-              auth.name.isEmpty ? 'Your profile' : auth.name,
-              detail: auth.email,
-              trailing: Icon(Icons.edit_outlined, size: 20, color: context.colors.faint),
-              onTap: () => editProfile(context),
-            ),
-            SettingsRow(Icons.logout, _leaving ? 'Signing out…' : 'Sign out', onTap: _leaving ? null : _signOut),
-            SettingsRow(
-              Icons.delete_outline,
-              'Delete account',
-              destructive: true,
-              onTap: _leaving ? null : () => deleteAccount(context),
-            ),
-          ],
+        SettingsRow(Icons.logout, _leaving ? 'Signing out…' : 'Sign out', onTap: _leaving ? null : _signOut),
+        SettingsRow(
+          Icons.delete_outline,
+          'Delete account',
+          destructive: true,
+          onTap: _leaving ? null : () => deleteAccount(context),
         ),
       ],
-    );
-  }
+    ),
+  );
 }
 
 class _Sync extends StatefulWidget {
@@ -139,52 +211,50 @@ class _SyncRowsState extends State<_Sync> {
   @override
   Widget build(BuildContext context) {
     final sync = context.watch<SyncService>(), c = context.colors;
-    final (icon, color) = switch (sync.state) {
-      SyncState.synced => (Icons.cloud_done_outlined, c.positive),
-      SyncState.unreachable => (Icons.cloud_off_outlined, c.warning),
-      SyncState.failed => (Icons.sync_problem_outlined, c.warning),
-      SyncState.none => (Icons.smartphone, c.muted),
-      _ => (Icons.cloud_outlined, c.muted),
+    final (icon, tone) = switch (sync.state) {
+      SyncState.synced => (Icons.cloud_done_outlined, Tone.positive),
+      SyncState.unreachable => (Icons.cloud_off_outlined, Tone.warning),
+      SyncState.failed => (Icons.sync_problem_outlined, Tone.warning),
+      SyncState.none => (Icons.smartphone, Tone.neutral),
+      _ => (Icons.cloud_outlined, Tone.neutral),
     };
-    return Column(
+    final colors = toneColors(c, tone);
+    return SettingsGroup(
+      title: 'Sync',
       children: [
-        const SectionTitle('Sync'),
-        RowGroup(
-          children: [
-            ListTile(
-              leading: Icon(icon, color: color),
-              title: Text(syncLabel(sync.state)),
-              subtitle: Text(
-                [_detail(sync), if (sync.lastSync case final time?) 'Last full sync: ${_when(time)}.'].join('\n'),
-                style: TextStyle(color: c.muted),
-              ),
-            ),
-            if (!sync.hasDatabase)
-              SettingsRow(
-                Icons.add_link,
-                'Connect a database',
-                detail:
-                    'Optional. Use a free MongoDB database you own to have the same data on your computer, and to '
-                    'get your account back if this phone is lost.',
-                onTap: () => connectDatabase(context),
-              )
-            else ...[
-              SettingsRow(
-                Icons.sync,
-                _syncing ? 'Syncing…' : 'Sync now',
-                onTap: sync.enabled && !_syncing ? _syncNow : null,
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.autorenew),
-                title: const Text('Sync automatically'),
-                subtitle: Text('Turn off to keep changes on this phone for now.', style: TextStyle(color: c.muted)),
-                value: sync.enabled,
-                onChanged: context.read<AppDatabase>().auth.setSyncEnabled,
-              ),
-              SettingsRow(Icons.link_off, 'Disconnect', onTap: _disconnect),
-            ],
-          ],
+        ListTile(
+          horizontalTitleGap: 10,
+          leading: SoftIcon(icon, size: 30, iconSize: 17, color: colors.fg, background: colors.bg),
+          title: Text(syncLabel(sync.state)),
+          subtitle: Text(
+            [_detail(sync), if (sync.lastSync case final time?) 'Last full sync: ${_when(time)}.'].join('\n'),
+          ),
         ),
+        if (!sync.hasDatabase)
+          SettingsRow(
+            Icons.add_link,
+            'Connect a database',
+            detail:
+                'Optional. Use a free MongoDB database you own to have the same data on your computer, and to '
+                'get your account back if this phone is lost.',
+            opens: true,
+            onTap: () => connectDatabase(context),
+          )
+        else ...[
+          SettingsRow(
+            Icons.sync,
+            _syncing ? 'Syncing…' : 'Sync now',
+            onTap: sync.enabled && !_syncing ? _syncNow : null,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.autorenew),
+            title: const Text('Sync automatically'),
+            subtitle: const Text('Turn off to keep changes on this phone for now.'),
+            value: sync.enabled,
+            onChanged: context.read<AppDatabase>().auth.setSyncEnabled,
+          ),
+          SettingsRow(Icons.link_off, 'Disconnect', destructive: true, onTap: _disconnect),
+        ],
       ],
     );
   }
@@ -202,42 +272,40 @@ class _Appearance extends StatelessWidget {
         ? db.setting('currency') as String
         : defaultCurrency;
     String label(String code) => '${currencies[code]!.$2} (${currencies[code]!.$1.trim()})';
-    return Column(
+    return SettingsGroup(
+      title: 'Appearance',
       children: [
-        const SectionTitle('Appearance'),
-        RowGroup(
-          children: [
-            SettingsRow(
-              Icons.contrast,
-              'Theme',
-              detail: _themes[theme],
-              onTap: () async {
-                final chosen = await choose<String?>(
-                  context,
-                  title: 'Theme',
-                  options: _themes,
-                  current: theme,
-                  note: db.sync.hasDatabase ? 'Light and Dark also apply on your computer.' : null,
-                );
-                if (chosen != null) await db.setSetting('theme', chosen.value);
-              },
-            ),
-            SettingsRow(
-              Icons.payments_outlined,
-              'Currency',
-              detail: label(currency),
-              onTap: () async {
-                final chosen = await choose(
-                  context,
-                  title: 'Currency',
-                  options: {for (final code in currencies.keys) code: label(code)},
-                  current: currency,
-                  note: 'Only the symbol changes. Amounts aren\'t converted.',
-                );
-                if (chosen != null) await db.setSetting('currency', chosen.value);
-              },
-            ),
-          ],
+        SettingsRow(
+          Icons.contrast,
+          'Theme',
+          value: _themes[theme],
+          opens: true,
+          onTap: () async {
+            final chosen = await choose<String?>(
+              context,
+              title: 'Theme',
+              options: _themes,
+              current: theme,
+              note: db.sync.hasDatabase ? 'Light and Dark also apply on your computer.' : null,
+            );
+            if (chosen != null) await db.setSetting('theme', chosen.value);
+          },
+        ),
+        SettingsRow(
+          Icons.payments_outlined,
+          'Currency',
+          value: label(currency),
+          opens: true,
+          onTap: () async {
+            final chosen = await choose(
+              context,
+              title: 'Currency',
+              options: {for (final code in currencies.keys) code: label(code)},
+              current: currency,
+              note: 'Only the symbol changes. Amounts aren\'t converted.',
+            );
+            if (chosen != null) await db.setSetting('currency', chosen.value);
+          },
         ),
       ],
     );
@@ -251,15 +319,11 @@ class _Money extends StatelessWidget {
   Widget build(BuildContext context) {
     final noting = NoteSpendingRow.isShown(context), sms = ReadSmsRow.isShown(context);
     if (!noting && !sms) return const SizedBox.shrink();
-    return Column(
+    return SettingsGroup(
+      title: 'Money',
       children: [
-        const SectionTitle('Money'),
-        RowGroup(
-          children: [
-            if (noting) const NoteSpendingRow(icon: Icons.edit_note),
-            if (sms) const ReadSmsRow(icon: Icons.sms_outlined),
-          ],
-        ),
+        if (noting) const NoteSpendingRow(icon: Icons.edit_note),
+        if (sms) const ReadSmsRow(icon: Icons.sms_outlined),
       ],
     );
   }
@@ -269,30 +333,27 @@ class _Data extends StatelessWidget {
   const _Data();
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => SettingsGroup(
+    title: 'Data',
     children: [
-      const SectionTitle('Data'),
-      RowGroup(
-        children: [
-          SettingsRow(
-            Icons.upload_outlined,
-            'Export data',
-            detail: 'One file with everything, for safekeeping or another device.',
-            onTap: () => exportData(context),
-          ),
-          SettingsRow(
-            Icons.download_outlined,
-            'Import an export file',
-            detail: 'Adds what you don\'t have yet. Nothing here is changed.',
-            onTap: () => importData(context),
-          ),
-          SettingsRow(
-            Icons.restore,
-            'Recently deleted',
-            detail: 'Put back things deleted in the last ${TrashRepository.retentionDays} days.',
-            onTap: () => openPage(context, const TrashPage()),
-          ),
-        ],
+      SettingsRow(
+        Icons.upload_outlined,
+        'Export data',
+        detail: 'One file with everything, for safekeeping or another device.',
+        onTap: () => exportData(context),
+      ),
+      SettingsRow(
+        Icons.download_outlined,
+        'Import an export file',
+        detail: 'Adds what you don\'t have yet. Nothing here is changed.',
+        onTap: () => importData(context),
+      ),
+      SettingsRow(
+        Icons.restore,
+        'Recently deleted',
+        detail: 'Put back things deleted in the last ${TrashRepository.retentionDays} days.',
+        opens: true,
+        onTap: () => openPage(context, const TrashPage()),
       ),
     ],
   );
@@ -305,49 +366,68 @@ class _About extends StatelessWidget {
     context,
     title: 'How your data is kept',
     builder: (context) => [
-      for (final (title, text) in const [
+      for (final (icon, title, text) in const [
         (
+          Icons.smartphone,
           'On this phone',
           'Everything is saved in an encrypted file. Its key is kept by your phone\'s secure '
               'storage.',
         ),
         (
+          Icons.storage_outlined,
           'In your database, if you connect one',
           'A copy goes to the MongoDB database you own. With MongoDB '
               'Atlas the connection is encrypted. Whoever can open that database can read it, apart from saved '
               'passwords.',
         ),
         (
+          Icons.key_outlined,
           'Saved passwords',
           'They are encrypted with your master password, which is never stored. Without it '
               'nobody can read them, and it can\'t be reset.',
         ),
-        ('Nowhere else', 'TaskPulse has no server, ads or tracking. The developer never receives your data.'),
-      ]) ...[
-        Text(title, style: context.text.titleSmall),
-        const SizedBox(height: 2),
-        Text(text, style: TextStyle(color: context.colors.muted)),
-        const SizedBox(height: 14),
-      ],
+        (
+          Icons.block_outlined,
+          'Nowhere else',
+          'TaskPulse has no server, ads or tracking. The developer never receives your data.',
+        ),
+      ])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SoftIcon(icon, size: 34, iconSize: 18, color: context.colors.text2, background: context.colors.fill),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 2),
+                    Text(title, style: context.text.titleSmall),
+                    const SizedBox(height: 3),
+                    Text(text, style: context.text.bodyMedium?.copyWith(color: context.colors.text2)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
     ],
   );
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => SettingsGroup(
+    title: 'About',
     children: [
-      const SectionTitle('About'),
-      RowGroup(
-        children: [
-          SettingsRow(Icons.shield_outlined, 'How your data is kept', onTap: () => _explain(context)),
-          SettingsRow(
-            Icons.article_outlined,
-            'Open-source licences',
-            onTap: () =>
-                showLicensePage(context: context, applicationName: 'TaskPulse', applicationVersion: appVersion),
-          ),
-          const SettingsRow(Icons.info_outline, 'Version', detail: appVersion),
-        ],
+      SettingsRow(Icons.shield_outlined, 'How your data is kept', opens: true, onTap: () => _explain(context)),
+      SettingsRow(
+        Icons.article_outlined,
+        'Open-source licences',
+        opens: true,
+        onTap: () => showLicensePage(context: context, applicationName: 'TaskPulse', applicationVersion: appVersion),
       ),
+      const SettingsRow(Icons.info_outline, 'Version', value: appVersion),
     ],
   );
 }

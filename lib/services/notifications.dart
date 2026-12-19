@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../controllers/garden/nudges.dart';
 import '../controllers/reminders.dart';
 import '../core/format.dart';
 import '../models/database.dart';
@@ -26,6 +27,7 @@ class NotificationService {
 
   static const _enabledKey = 'phone_notifications', _askedKey = 'phone_notifications_asked';
   static const _quietKey = 'phone_quiet_hours', _startKey = 'phone_quiet_start', _endKey = 'phone_quiet_end';
+  static const _nudgesKey = 'phone_garden_nudges', _nudgeTimeKey = 'phone_garden_nudge_time';
   static const _testId = 1;
 
   final _permission = ValueNotifier(NotificationPermission.unknown);
@@ -56,6 +58,16 @@ class NotificationService {
     if (on != null) await db.setSetting(_quietKey, on);
     if (start != null) await db.setSetting(_startKey, start);
     if (end != null) await db.setSetting(_endKey, end);
+  }
+
+  NudgeSettings get gardenNudges => (
+    on: db.setting(_nudgesKey) as bool? ?? true,
+    time: db.setting(_nudgeTimeKey) as String? ?? defaultNudgeTime,
+  );
+
+  Future<void> setGardenNudges({bool? on, String? time}) async {
+    if (on != null) await db.setSetting(_nudgesKey, on);
+    if (time != null) await db.setSetting(_nudgeTimeKey, time);
   }
 
   Future<void> askOnce() async {
@@ -156,18 +168,14 @@ class NotificationService {
     if (db.userId == null) return;
     final (:on, :start, :end) = quietHours;
     final at = tz.TZDateTime.from(now(), location);
-    final planned = plan(
-      at,
-      db.tasks.from(dateKey(at)),
-      db.reminders.all(),
-      PlanSettings(
-        enabled: enabled,
-        quiet: on,
-        quietStart: parseTime(start) ?? (22, 0),
-        quietEnd: parseTime(end) ?? (7, 0),
-      ),
-      habits: db.habits.views(),
+    final settings = PlanSettings(
+      enabled: enabled,
+      quiet: on,
+      quietStart: parseTime(start) ?? (22, 0),
+      quietEnd: parseTime(end) ?? (7, 0),
     );
+    final habits = db.habits.views();
+    final planned = plan(at, db.tasks.from(dateKey(at)), db.reminders.all(), settings, habits: habits);
     _repeatsUntil.value = planned.length < maxPlanned
         ? null
         : planned.where((p) => p.kind == PlannedKind.interval).lastOrNull?.at;
@@ -175,7 +183,8 @@ class NotificationService {
     final moneyPlan = enabled ? MoneyPlan(db, at) : null;
     final datesPlan = enabled ? SpecialDatesPlan(db, at) : null;
 
-    final scheduled = [...planned, ...?moneyPlan?.later, ...?datesPlan?.later];
+    final garden = planGardenNudgesFor(at, habits, db.goals.views(), gardenNudges, settings, name: db.auth.name);
+    final scheduled = [...planned, ...garden, ...?moneyPlan?.later, ...?datesPlan?.later];
     final waiting = await _platform.pending(), wanted = {for (final p in scheduled) p.id};
     for (final id in waiting.keys.where((id) => !wanted.contains(id))) {
       await _platform.cancel(id);

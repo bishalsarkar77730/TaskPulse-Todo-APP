@@ -74,3 +74,32 @@ class SpendRulesTest {
         assertThrows(IllegalArgumentException::class.java) { spendOpOf(mapOf("id" to "a")) }
     }
 }
+
+class SpendPinsTest {
+    @Test fun `pinned choices come first in the order they were pinned`() {
+        val options = listOf("HDFC card", "SBI", "Cash", "Paytm wallet")
+        assertEquals(listOf("Cash", "SBI", "HDFC card", "Paytm wallet"), pinnedFirst(options, listOf("Cash", "SBI"), { it }))
+    }
+
+    @Test fun `pins that no longer exist are ignored and nothing is lost`() {
+        val options = listOf("Food", "Travel", "Bills")
+        assertEquals(listOf("Bills", "Food", "Travel"), pinnedFirst(options, listOf("Gone", "Bills"), { it }))
+        assertEquals(options, pinnedFirst(options, emptyList(), { it }))
+    }
+
+    @Test fun `items are pinned by their id, not their name`() {
+        val rent = SpendItem(BILL, "1", "House rent", 12000.0, emptyList())
+        val phone = SpendItem(BILL, "2", "Jio", 299.0, emptyList())
+        assertEquals(listOf(phone, rent), pinnedFirst(listOf(rent, phone), listOf("2"), { it.id }))
+    }
+
+    @Test fun `a long press pins, a second one unpins, and only the newest pins are kept`() {
+        assertEquals(listOf("SBI"), togglePin(emptyList(), "SBI"))
+        assertEquals(emptyList<String>(), togglePin(listOf("SBI"), "SBI"))
+        val many = (1..PINS_MOST).map { "a$it" }
+        val next = togglePin(many, "new")
+        assertEquals(PINS_MOST, next.size)
+        assertEquals("new", next.last())
+        assertFalse("a1" in next)
+    }
+}

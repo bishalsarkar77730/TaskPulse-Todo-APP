@@ -294,7 +294,9 @@ class AmountField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = large ? context.text.headlineSmall : context.text.bodyLarge;
+    final style = large
+        ? context.text.headlineMedium?.copyWith(fontSize: 28, letterSpacing: -0.6, fontFeatures: tabular)
+        : context.text.bodyLarge?.copyWith(fontFeatures: tabular);
     return TextField(
       controller: controller,
       autofocus: large && controller.text.isEmpty,
@@ -304,6 +306,7 @@ class AmountField extends StatelessWidget {
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(negative ? r'[\d.,-]' : r'[\d.,]'))],
       decoration: InputDecoration(
         hintText: '0',
+        hintStyle: style?.copyWith(color: context.colors.faint),
         prefixIcon: Padding(
           padding: const EdgeInsets.only(left: 14, right: 6),
           child: Text(currencySymbol.trim(), style: style?.copyWith(color: context.colors.muted)),
@@ -380,7 +383,7 @@ class DateField extends StatelessWidget {
     final date = DateTime.tryParse(day) ?? dateOnly(DateTime.now());
     return OutlinedButton.icon(
       style: OutlinedButton.styleFrom(
-        backgroundColor: context.colors.surface,
+        backgroundColor: context.colors.glass2,
         alignment: Alignment.centerLeft,
         minimumSize: const Size(double.infinity, 48),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

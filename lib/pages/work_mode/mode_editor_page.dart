@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'app_picker_page.dart';
 import 'labels.dart';
 import 'permission_rows.dart';
@@ -35,13 +36,14 @@ class _ModeEditorPageState extends State<ModeEditorPage> {
     final work = context.watch<WorkMode>(), mode = work.modeById(widget.id);
     if (mode == null) return const Scaffold();
     return Scaffold(
-      appBar: AppBar(
-        title: Text(mode.name),
-        actions: [
-          IconButton(tooltip: 'Rename', icon: const Icon(Icons.edit_outlined), onPressed: () => _rename(work, mode)),
-        ],
-      ),
       body: PageBody(
+        bar: GlassAppBar(
+          title: Text(mode.name),
+          actions: [
+            IconButton(tooltip: 'Rename', icon: const Icon(Icons.edit_outlined), onPressed: () => _rename(work, mode)),
+          ],
+        ),
+        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 48),
         children: [
           _Length(work, mode),
           if (work.supported) ...[
@@ -59,17 +61,12 @@ class _ModeEditorPageState extends State<ModeEditorPage> {
   }
 }
 
-TextStyle _muted(BuildContext context) => TextStyle(color: context.colors.muted);
-
 class _Note extends StatelessWidget {
   const _Note(this.text);
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Text(text, style: _muted(context)),
-  );
+  Widget build(BuildContext context) => GroupNote(text);
 }
 
 class _Length extends StatelessWidget {
@@ -97,10 +94,10 @@ class _Length extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('How long'),
+        const GroupLabel('How long', top: 8),
         Wrap(
           spacing: 8,
-          runSpacing: 4,
+          runSpacing: 8,
           children: [
             for (final m in _choices)
               chip(
@@ -136,8 +133,8 @@ class _AppsRow extends StatelessWidget {
     return ListTile(
       leading: const Icon(Icons.apps),
       title: const Text('Choose apps'),
-      subtitle: Text(detail ?? label, style: _muted(context)),
-      trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
+      subtitle: Text(detail ?? label),
+      trailing: const Chevron(),
       onTap: onTap,
     );
   }
@@ -162,11 +159,11 @@ class _Apps extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SectionTitle('Silenced apps'),
-      RowGroup(
+      SettingsGroup(
+        title: 'Silenced apps',
+        note: 'Their notifications are held and come back at the next break or at the end.',
         children: [_AppsRow(apps: mode.apps, onTap: () => openAppChoice(context, work, mode.id))],
       ),
-      const _Note('Their notifications are held and come back at the next break or at the end.'),
     ],
   );
 }
@@ -198,15 +195,18 @@ class _People extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SectionTitle('People who still get through'),
-      RowGroup(
+      SettingsGroup(
+        title: 'People who still get through',
+        note:
+            'The name must match what the messaging app shows. In a group, the person who wrote counts, '
+            'not the group\'s name.',
         children: [
           for (final p in mode.people)
             ListTile(
               leading: const Icon(Icons.person_outline),
               title: Text(p.name),
               subtitle: mode.quietCalls && work.canReadContacts && p.phones.isEmpty
-                  ? Text('No saved number: calls stay silent', style: _muted(context))
+                  ? const Text('No saved number: calls stay silent')
                   : null,
               trailing: IconButton(
                 tooltip: 'Remove ${p.name}',
@@ -225,10 +225,6 @@ class _People extends StatelessWidget {
             onTap: () => _type(context),
           ),
         ],
-      ),
-      const _Note(
-        'The name must match what the messaging app shows. In a group, the person who wrote counts, '
-        'not the group\'s name.',
       ),
     ],
   );
@@ -251,14 +247,14 @@ class _Schedules extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SectionTitle('Schedule'),
-      RowGroup(
+      SettingsGroup(
+        title: 'Schedule',
         children: [
           for (final (i, s) in mode.schedules.indexed)
             ListTile(
               leading: const Icon(Icons.schedule),
               title: Text(daysLabel(s.days)),
-              subtitle: Text(timesLabel(s), style: _muted(context)),
+              subtitle: Text(timesLabel(s)),
               trailing: IconButton(
                 tooltip: 'Remove this time',
                 icon: const Icon(Icons.close, size: 20),
@@ -267,9 +263,9 @@ class _Schedules extends StatelessWidget {
               onTap: () => _edit(context, i),
             ),
           ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('Add a time'),
-            subtitle: Text('Turns on by itself', style: _muted(context)),
+            leading: Icon(Icons.add, color: context.colors.accentText),
+            title: Text('Add a time', style: TextStyle(color: context.colors.accentText)),
+            subtitle: const Text('Turns on by itself'),
             onTap: () => _edit(context),
           ),
         ],
@@ -293,8 +289,8 @@ class _Urgent extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SectionTitle('Urgent messages'),
-      RowGroup(
+      SettingsGroup(
+        title: 'Urgent messages',
         children: [
           for (final word in mode.urgentWords)
             ListTile(
@@ -307,9 +303,9 @@ class _Urgent extends StatelessWidget {
               ),
             ),
           ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('Add a word'),
-            subtitle: Text('Messages with it get through', style: _muted(context)),
+            leading: Icon(Icons.add, color: context.colors.accentText),
+            title: Text('Add a word', style: TextStyle(color: context.colors.accentText)),
+            subtitle: const Text('Messages with it get through'),
             onTap: () => _add(context),
           ),
           SwitchListTile(
@@ -318,7 +314,6 @@ class _Urgent extends StatelessWidget {
             subtitle: Text(
               'The third message within 5 minutes gets through'
               '${mode.quietCalls ? ', and a second call within 3 minutes' : ''}.',
-              style: _muted(context),
             ),
             value: mode.repeated,
             onChanged: (on) => work.save(mode.copyWith(repeated: on)),
@@ -356,8 +351,8 @@ class _Calls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('Phone calls'),
-        RowGroup(
+        SettingsGroup(
+          title: 'Phone calls',
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.phone_outlined),
@@ -366,7 +361,6 @@ class _Calls extends StatelessWidget {
                 mode.quietCalls
                     ? 'Calls of people who aren\'t chosen make no sound. They still appear as missed.'
                     : 'Off: all calls ring.',
-                style: _muted(context),
               ),
               value: mode.quietCalls,
               onChanged: (on) async {
@@ -421,13 +415,13 @@ class _Paused extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SectionTitle('Paused apps'),
-      RowGroup(
+      SettingsGroup(
+        title: 'Paused apps',
         children: [
           SwitchListTile(
             secondary: const Icon(Icons.pause_circle_outline),
             title: const Text('Pause apps'),
-            subtitle: Text('Opening one shows a notice. You can still open it for 5 minutes.', style: _muted(context)),
+            subtitle: const Text('Opening one shows a notice. You can still open it for 5 minutes.'),
             value: mode.blocks,
             onChanged: (on) => work.save(mode.copyWith(blocks: on)),
           ),
@@ -469,19 +463,22 @@ class _Breaks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget row(String title, int minutes, int min, int max, FocusMode Function(int) change) => ListTile(
-      title: Text(title),
-      trailing: Text(minutesLabel(minutes), style: context.text.titleSmall),
-      onTap: () async {
-        final picked = await askMinutes(context, title: title, initial: minutes, min: min, max: max);
-        if (picked != null) await work.save(change(picked));
-      },
-    );
+    Widget row(IconData icon, String title, int minutes, int min, int max, FocusMode Function(int) change) =>
+        SettingsRow(
+          icon,
+          title,
+          value: minutesLabel(minutes),
+          opens: true,
+          onTap: () async {
+            final picked = await askMinutes(context, title: title, initial: minutes, min: min, max: max);
+            if (picked != null) await work.save(change(picked));
+          },
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('Breaks'),
-        RowGroup(
+        SettingsGroup(
+          title: 'Breaks',
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.coffee_outlined),
@@ -490,14 +487,13 @@ class _Breaks extends StatelessWidget {
                 work.supported
                     ? 'During a break nothing is held, and held notifications come back.'
                     : 'Work and rest take turns until the end.',
-                style: _muted(context),
               ),
               value: mode.breaks,
               onChanged: (on) => work.save(mode.copyWith(breaks: on)),
             ),
             if (mode.breaks) ...[
-              row('Work for', mode.work, 5, 240, (m) => mode.copyWith(work: m)),
-              row('Rest for', mode.rest, 1, 120, (m) => mode.copyWith(rest: m)),
+              row(Icons.timer_outlined, 'Work for', mode.work, 5, 240, (m) => mode.copyWith(work: m)),
+              row(Icons.self_improvement, 'Rest for', mode.rest, 1, 120, (m) => mode.copyWith(rest: m)),
             ],
           ],
         ),

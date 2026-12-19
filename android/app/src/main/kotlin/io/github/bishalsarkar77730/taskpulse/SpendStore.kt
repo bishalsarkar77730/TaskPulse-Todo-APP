@@ -152,6 +152,20 @@ object SpendStore {
         return notes
     }
 
+    fun pins(group: String): List<String> = read { list("pins_$group").map { "$it" } }.orEmpty()
+
+    fun pin(group: String, key: String): Boolean {
+        val next = togglePin(pins(group), key)
+        prefs.edit().putString("pins_$group", JSONArray(next).toString()).apply()
+        return key in next
+    }
+
+    fun pinTipShown(): Boolean {
+        if (prefs.getBoolean("pin_tip", false)) return true
+        prefs.edit().putBoolean("pin_tip", true).apply()
+        return false
+    }
+
     fun notesTaken(taken: List<NoteEdit>) {
         val done = taken.map { it.id }.toSet()
         noteEdits = noteEdits.filterNot { it.id in done }

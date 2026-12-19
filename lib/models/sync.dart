@@ -34,7 +34,7 @@ const _window = Duration(days: 3);
 const _late = Duration(days: 1);
 const _completeEvery = Duration(days: 1);
 const _batch = 250;
-const _batches = {'notes': 50};
+const _batches = {'notes': 50, 'ink_pages': 20};
 const _slice = 100;
 const _unsentLimit = 300;
 const _indexFrom = 200;
@@ -203,6 +203,16 @@ class SyncService extends ChangeNotifier {
       lastSync = DateTime.now();
     });
     return lastError;
+  }
+
+  Future<bool> remoteJob(Future<void> Function(Remote remote) job) async {
+    if (!_active) return false;
+    var done = false;
+    await _run((remote) async {
+      await job(remote);
+      done = true;
+    });
+    return done;
   }
 
   Future<void> _run(Future<void> Function(Remote) job) {

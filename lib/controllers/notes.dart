@@ -2,6 +2,7 @@ import '../models/database.dart';
 import '../models/merge.dart';
 import '../models/repository.dart';
 import 'cache.dart';
+import 'ink_notes.dart';
 import 'note_html.dart';
 
 class NotesController {
@@ -14,12 +15,31 @@ class NotesController {
   List<(String, String)> _stamps() =>
       db.cached('notes', () => db.notes.stamps().toList()..sort((a, b) => b.$2.compareTo(a.$2)));
 
-  List<String> ids() => [for (final (id, _) in _stamps()) id];
+  Map<String, String> _notebooks() => db.cached('notes_notebooks', () {
+    final books = <String, String>{};
+    for (final note in db.notes.views()) {
+      final name = '${note['notebook'] ?? ''}'.trim();
+      if (name.isNotEmpty) books['${note['id']}'] = name;
+    }
+    return books;
+  });
 
-  Iterable<String?> scan(String query) sync* {
+  List<String> notebooks() =>
+      _notebooks().values.toSet().toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+  String notebookOf(String id) => _notebooks()[id] ?? '';
+
+  bool _inNotebook(String id, String? notebook) => notebook == null || notebookOf(id) == notebook;
+
+  List<String> ids({String? notebook}) => [
+    for (final (id, _) in _stamps())
+      if (_inNotebook(id, notebook)) id,
+  ];
+
+  Iterable<String?> scan(String query, {String? notebook}) sync* {
     final wanted = query.trim().toLowerCase();
     for (final (id, stamp) in _stamps()) {
-      yield _wordsOf(id, stamp).contains(wanted) ? id : null;
+      yield _inNotebook(id, notebook) && _wordsOf(id, stamp).contains(wanted) ? id : null;
     }
   }
 
@@ -33,6 +53,7 @@ class NotesController {
   }
 
   String preview(Json note) {
+    if (InkNotes.isInk(note)) return InkNotes.detail(note);
     final id = '${note['id']}', stamp = '${note['updated_at'] ?? ''}';
     if (_previews[id] case (final known, final preview) when known == stamp && stamp.isNotEmpty) return preview;
     final preview = previewText(note['content']);
@@ -55,7 +76,10 @@ class NotesController {
     return db.notes.save(record);
   }
 
-  Future<void> delete(String id) => db.notes.delete(id);
+  Future<void> delete(String id) =>
+      InkNotes.isInk(db.notes.get(id)) ? InkNotes(db).deleteNote(id) : db.notes.delete(id);
+
+  Future<void> moveToNotebook(String id, String notebook) => InkNotes(db).moveToNotebook(id, notebook);
 
   Future<void> restore(String id) async {
     for (final item in db.trash.all()) {

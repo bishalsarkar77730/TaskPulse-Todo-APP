@@ -10,6 +10,7 @@ import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'form.dart';
+import 'money_ui.dart';
 
 class PlansTab extends StatelessWidget {
   const PlansTab(this.fin, this.month, {super.key});
@@ -31,9 +32,40 @@ class PlansTab extends StatelessWidget {
     final due = bills.fold(0.0, (sum, b) => sum + FinanceController.billCost(b, month));
     final toSave = savings.fold(0.0, (sum, s) => sum + toDouble(s['amount']));
     final yearly = subscriptions.fold(0.0, (sum, s) => sum + yearlyCost(s));
+    final subsMonthly = (yearly / 12).roundToDouble(), c = context.colors;
+    final committed = due + subsMonthly + toSave;
+    final parts = <SplitPart>[
+      (label: 'Bills', amount: due, color: c.chart[0]),
+      (label: 'Subscriptions', amount: subsMonthly, color: c.chart[1]),
+      (label: 'Savings', amount: toSave, color: c.chart[2]),
+    ];
     return PageBody(
       key: const PageStorageKey('plans'),
       children: [
+        if (committed > 0) ...[
+          MoneyHero(
+            label: 'Set aside in ${monthLabel(month).split(' ').first}',
+            amount: money(committed),
+            caption: 'Bills, subscriptions and savings together',
+          ),
+          PlainCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SplitBar(parts),
+                const SizedBox(height: 8),
+                for (final part in parts)
+                  if (part.amount > 0)
+                    LegendRow(
+                      color: part.color,
+                      label: part.label,
+                      amount: money(part.amount),
+                      share: '${(part.amount / committed * 100).round()}%',
+                    ),
+              ],
+            ),
+          ),
+        ],
         MoneySection(
           subscriptions.isEmpty
               ? 'Subscriptions'
@@ -78,6 +110,7 @@ class PlansTab extends StatelessWidget {
   Widget _bill(BuildContext context, Json bill, double cost, String status) {
     final id = '${bill['id']}', cyclic = bill['tenure'] == 'Cyclic', lastPaid = '${bill['last_paid'] ?? ''}';
     return MoneyRow(
+      leading: const RowGlyph(Icons.receipt_long_outlined),
       title: '${bill['where'] ?? ''}',
       details: [
         if (!cyclic) 'Monthly' else 'Every ${bill['cycle'] ?? 1} days',
@@ -96,6 +129,7 @@ class PlansTab extends StatelessWidget {
   Widget _subscription(BuildContext context, Json bill, String status) {
     final id = '${bill['id']}', renews = fin.renewal(bill), source = '${bill['source'] ?? ''}';
     return MoneyRow(
+      leading: const RowGlyph(Icons.autorenew),
       title: '${bill['where'] ?? ''}',
       details: [
         '${money(bill['amount'])} every ${cycleLabel(bill)}',
@@ -112,8 +146,9 @@ class PlansTab extends StatelessWidget {
   Widget _saving(BuildContext context, Json saving, String status) {
     final id = '${saving['id']}', goal = fin.savingGoal(saving), c = context.colors;
     return MoneyRow(
+      leading: const RowGlyph(Icons.savings_outlined),
       title: '${saving['title'] ?? ''}',
-      tag: goal?.reached == true ? const Tag('Goal reached', tone: Tone.positive) : null,
+      tag: goal?.reached == true ? const Tag('Goal reached', tone: Tone.positive, icon: Icons.flag_outlined) : null,
       details: ['Monthly', if ('${saving['source'] ?? ''}'.isNotEmpty) '${saving['source']}'].join(' · '),
       amount: money(saving['amount']),
       below: goal == null

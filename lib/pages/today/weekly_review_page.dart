@@ -70,8 +70,8 @@ class WeeklyReviewPage extends StatelessWidget {
         if (didPop && launched) unawaited(reviews.finish());
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Weekly review')),
         body: PageBody(
+          bar: GlassAppBar(title: const Text('Weekly review')),
           children: [
             Text('${_day(review.start)} to ${_day(review.end)}', style: muted),
             const SizedBox(height: 4),

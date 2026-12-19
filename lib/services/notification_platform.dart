@@ -72,12 +72,20 @@ class PhonePlatform implements NotificationPlatform {
     for (final p in await _plugin.pendingNotificationRequests()) p.id: p.payload,
   };
 
-  NotificationDetails _details(String body, {bool task = false}) => NotificationDetails(
+  NotificationDetails _details(String body, {PlannedKind? kind}) => NotificationDetails(
     android: AndroidNotificationDetails(
-      task ? 'tasks' : 'reminders',
-      task ? 'Task times' : 'Reminders',
-      importance: Importance.high,
-      priority: Priority.high,
+      switch (kind) {
+        PlannedKind.task => 'tasks',
+        PlannedKind.garden => 'garden',
+        _ => 'reminders',
+      },
+      switch (kind) {
+        PlannedKind.task => 'Task times',
+        PlannedKind.garden => 'Garden nudges',
+        _ => 'Reminders',
+      },
+      importance: kind == PlannedKind.garden ? Importance.defaultImportance : Importance.high,
+      priority: kind == PlannedKind.garden ? Priority.defaultPriority : Priority.high,
       color: AppColors.light.accent,
       styleInformation: BigTextStyleInformation(body),
     ),
@@ -93,7 +101,7 @@ class PhonePlatform implements NotificationPlatform {
       title: n.title,
       body: n.body,
       payload: n.signature,
-      notificationDetails: _details(n.body, task: n.kind == PlannedKind.task),
+      notificationDetails: _details(n.body, kind: n.kind),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
   }

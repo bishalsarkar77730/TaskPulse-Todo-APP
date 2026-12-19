@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import 'common.dart';
+import 'money_ui.dart';
 
 Widget _steadyText(Widget child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child);
 
@@ -21,100 +22,24 @@ class CategoryChart extends StatelessWidget {
     final named = sorted.length <= c.chart.length ? sorted : sorted.take(c.chart.length - 1).toList();
     final rest = sorted.skip(named.length).fold(0.0, (sum, e) => sum + e.value);
     final total = sorted.fold(0.0, (sum, e) => sum + e.value);
-    final parts = [
-      for (final (i, e) in named.indexed) (name: e.key, amount: e.value, color: c.chart[i]),
-      if (rest > 0) (name: 'Everything else', amount: rest, color: c.faint),
+    final parts = <SplitPart>[
+      for (final (i, e) in named.indexed) (label: e.key, amount: e.value, color: c.chart[i]),
+      if (rest > 0) (label: 'Everything else', amount: rest, color: c.faint),
     ];
-
-    final ring = SizedBox.square(
-      dimension: 170,
-      child: ExcludeSemantics(
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            PieChart(
-              PieChartData(
-                startDegreeOffset: -90,
-                sectionsSpace: parts.length > 1 ? 2 : 0,
-                centerSpaceRadius: 58,
-                sections: [
-                  for (final part in parts)
-                    PieChartSectionData(value: part.amount, color: part.color, radius: 22, showTitle: false),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: 104,
-              child: _steadyText(
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Spent', style: context.text.bodySmall?.copyWith(color: c.muted)),
-                    FittedBox(child: Text(money(total), style: context.text.titleMedium)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    final list = Column(
-      children: [
-        for (final part in parts)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: part.color, borderRadius: BorderRadius.circular(3)),
-                    child: const SizedBox.square(dimension: 10),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    spacing: 12,
-                    children: [
-                      Text(part.name),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: money(part.amount),
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            TextSpan(
-                              text: '  ${_percent(part.amount / total)}',
-                              style: TextStyle(color: c.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-
     return _ChartCard(
-      child: LayoutBuilder(
-        builder: (context, size) => size.maxWidth >= 420 && !largeText(context)
-            ? Row(
-                spacing: 24,
-                children: [
-                  ring,
-                  Expanded(child: list),
-                ],
-              )
-            : Column(spacing: 14, children: [ring, list]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SplitBar(parts, height: 10),
+          const SizedBox(height: 10),
+          for (final part in parts)
+            LegendRow(
+              color: part.color,
+              label: part.label,
+              amount: money(part.amount),
+              share: _percent(part.amount / total),
+            ),
+        ],
       ),
     );
   }
@@ -138,7 +63,7 @@ class DailyChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final most = daily.values.fold(0.0, max), step = most > 0 ? _step(most) : 1.0;
-    final labels = context.text.bodySmall?.copyWith(color: c.muted, fontSize: 11);
+    final labels = context.text.bodySmall?.copyWith(color: c.faint, fontSize: 11, fontFeatures: tabular);
     final first = DateTime.parse('$month-01'), dayName = DateFormat('EEE d MMM');
     final top = daily.entries.where((e) => e.value == most).firstOrNull;
 
@@ -150,7 +75,7 @@ class DailyChart extends StatelessWidget {
         child: ExcludeSemantics(
           child: _steadyText(
             SizedBox(
-              height: 190,
+              height: 168,
               child: LayoutBuilder(
                 builder: (context, size) => BarChart(
                   BarChartData(
@@ -160,7 +85,7 @@ class DailyChart extends StatelessWidget {
                     gridData: FlGridData(
                       drawVerticalLine: false,
                       horizontalInterval: step,
-                      getDrawingHorizontalLine: (_) => FlLine(color: c.line, strokeWidth: 1),
+                      getDrawingHorizontalLine: (_) => FlLine(color: c.stroke, strokeWidth: 1, dashArray: const [2, 4]),
                     ),
                     barTouchData: BarTouchData(
                       touchTooltipData: BarTouchTooltipData(
@@ -179,7 +104,7 @@ class DailyChart extends StatelessWidget {
                       leftTitles: AxisTitles(
                         sideTitles: SideTitles(
                           showTitles: true,
-                          reservedSize: 46,
+                          reservedSize: 42,
                           interval: step,
                           getTitlesWidget: (value, meta) => SideTitleWidget(
                             meta: meta,
@@ -192,13 +117,21 @@ class DailyChart extends StatelessWidget {
                         sideTitles: SideTitles(
                           showTitles: true,
                           reservedSize: 24,
-                          getTitlesWidget: (value, meta) => value % 7 == 1
-                              ? SideTitleWidget(
-                                  meta: meta,
-                                  space: 6,
-                                  child: Text('${value.toInt()}', style: labels),
-                                )
-                              : const SizedBox(),
+                          getTitlesWidget: (value, meta) {
+                            final day = value.toInt(), isToday = day == today;
+                            final tick = day % 7 == 1 && (today == null || (day - today!).abs() > 2);
+                            if (!tick && !isToday) return const SizedBox();
+                            return SideTitleWidget(
+                              meta: meta,
+                              space: 6,
+                              child: Text(
+                                '$day',
+                                style: isToday
+                                    ? labels?.copyWith(color: c.accentText, fontWeight: FontWeight.w700)
+                                    : labels,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -209,9 +142,9 @@ class DailyChart extends StatelessWidget {
                           barRods: [
                             BarChartRodData(
                               toY: daily[day] ?? 0,
-                              width: ((size.maxWidth - 46) / days * .68).clamp(2, 14),
-                              color: day == today ? c.accent : c.chart[1],
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+                              width: ((size.maxWidth - 42) / days * .5).clamp(2, 7),
+                              color: day == today ? c.accent : c.text2.withValues(alpha: .55),
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
                             ),
                           ],
                         ),
@@ -236,7 +169,7 @@ class NetWorthChart extends StatelessWidget {
     final c = context.colors;
     final high = months.fold(0.0, (most, m) => max(most, m.$2)), low = months.fold(0.0, (least, m) => min(least, m.$2));
     final span = high - low, step = span > 0 ? DailyChart._step(span) : 1.0;
-    final labels = context.text.bodySmall?.copyWith(color: c.muted, fontSize: 11);
+    final labels = context.text.bodySmall?.copyWith(color: c.faint, fontSize: 11, fontFeatures: tabular);
     final name = DateFormat('MMM'), full = DateFormat('MMM yyyy');
     DateTime date(int i) => DateTime.parse('${months[i].$1}-01');
     return Semantics(
@@ -244,7 +177,7 @@ class NetWorthChart extends StatelessWidget {
       child: ExcludeSemantics(
         child: _steadyText(
           SizedBox(
-            height: 170,
+            height: 150,
             child: LayoutBuilder(
               builder: (context, size) => BarChart(
                 BarChartData(
@@ -255,7 +188,7 @@ class NetWorthChart extends StatelessWidget {
                   gridData: FlGridData(
                     drawVerticalLine: false,
                     horizontalInterval: step,
-                    getDrawingHorizontalLine: (_) => FlLine(color: c.line, strokeWidth: 1),
+                    getDrawingHorizontalLine: (_) => FlLine(color: c.stroke, strokeWidth: 1, dashArray: const [2, 4]),
                   ),
                   barTouchData: BarTouchData(
                     touchTooltipData: BarTouchTooltipData(
@@ -274,7 +207,7 @@ class NetWorthChart extends StatelessWidget {
                     leftTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        reservedSize: 46,
+                        reservedSize: 42,
                         interval: step,
                         getTitlesWidget: (value, meta) => SideTitleWidget(
                           meta: meta,
@@ -290,7 +223,12 @@ class NetWorthChart extends StatelessWidget {
                         getTitlesWidget: (value, meta) => SideTitleWidget(
                           meta: meta,
                           space: 6,
-                          child: Text(name.format(date(value.toInt())), style: labels),
+                          child: Text(
+                            name.format(date(value.toInt())),
+                            style: value.toInt() == months.length - 1
+                                ? labels?.copyWith(color: c.accentText, fontWeight: FontWeight.w700)
+                                : labels,
+                          ),
                         ),
                       ),
                     ),
@@ -302,11 +240,13 @@ class NetWorthChart extends StatelessWidget {
                         barRods: [
                           BarChartRodData(
                             toY: value,
-                            width: ((size.maxWidth - 46) / months.length * .5).clamp(4, 22),
-                            color: i == months.length - 1 ? c.accent : (value < 0 ? c.negative : c.chart[1]),
+                            width: ((size.maxWidth - 42) / months.length * .34).clamp(4, 14),
+                            color: i == months.length - 1
+                                ? c.accent
+                                : (value < 0 ? c.negative : c.text2.withValues(alpha: .55)),
                             borderRadius: BorderRadius.vertical(
-                              top: value >= 0 ? const Radius.circular(3) : Radius.zero,
-                              bottom: value < 0 ? const Radius.circular(3) : Radius.zero,
+                              top: value >= 0 ? const Radius.circular(2) : Radius.zero,
+                              bottom: value < 0 ? const Radius.circular(2) : Radius.zero,
                             ),
                           ),
                         ],
@@ -328,6 +268,6 @@ class _ChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
+    child: Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 14), child: child),
   );
 }

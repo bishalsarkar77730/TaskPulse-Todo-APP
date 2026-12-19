@@ -16,6 +16,7 @@ import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
 import 'note_style.dart';
 import 'note_toolbar.dart';
+import 'notebook_sheets.dart';
 
 String noteDate(BuildContext context, Object? updatedAt) {
   final time = DateTime.tryParse('${updatedAt ?? ''}');
@@ -178,6 +179,14 @@ class _NoteEditorState extends State<NoteEditor> {
     _close('Note deleted', onUndo: () => notes.restore(id));
   }
 
+  Future<void> _moveToNotebook() async {
+    _save();
+    final chosen = await chooseNotebook(context, notebooks: _notes.notebooks(), current: _notes.notebookOf(_id));
+    if (chosen == null || !mounted) return;
+    await _notes.moveToNotebook(_id, chosen);
+    if (mounted) notify(context, chosen.isEmpty ? 'Removed from its notebook' : 'Moved to $chosen');
+  }
+
   String _status(BuildContext context) {
     if (_titleEdited || _bodyEdited) return 'Editing';
     if (_saved) return 'Saved';
@@ -188,42 +197,69 @@ class _NoteEditorState extends State<NoteEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors, reason = _source.readOnlyReason;
+    final c = context.colors, reason = _source.readOnlyReason, status = _status(context);
+    final dot = switch (status) {
+      'Saved' => c.positive,
+      'Editing' => c.accent,
+      _ => null,
+    };
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _save();
       },
       child: Scaffold(
-        backgroundColor: c.surface,
-        appBar: AppBar(
-          backgroundColor: c.surface,
+        appBar: GlassAppBar(
+          large: false,
           automaticallyImplyLeading: widget.onClosed == null,
-          title: Text(_status(context), style: context.text.bodySmall?.copyWith(color: c.faint)),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dot != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.labelMedium?.copyWith(color: c.faint),
+                ),
+              ),
+            ],
+          ),
           actions: [
+            if (_stored)
+              IconButton(
+                tooltip: 'Move to notebook',
+                icon: const Icon(Icons.drive_file_move_outline),
+                onPressed: _moveToNotebook,
+              ),
             if (_stored) IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline), onPressed: _delete),
             const SizedBox(width: 4),
           ],
         ),
-        body: Column(
+        body: Stack(
           children: [
-            Expanded(
+            Positioned.fill(
               child: LayoutBuilder(
                 builder: (context, size) {
-                  final side = ((size.maxWidth - 760) / 2).clamp(20.0, double.infinity);
+                  final side = ((size.maxWidth - 720) / 2).clamp(24.0, double.infinity);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: side),
-                        child: _titleField(context),
-                      ),
+                      Padding(padding: EdgeInsets.fromLTRB(side, 4, side, 0), child: _titleField(context)),
                       Expanded(child: reason == null ? _editor(context, side) : _reader(context, side, reason)),
                     ],
                   );
                 },
               ),
             ),
-            if (reason == null) NoteToolbar(_body),
+            if (reason == null) Positioned(left: 0, right: 0, bottom: 0, child: NoteToolbar(_body)),
           ],
         ),
       ),
@@ -233,13 +269,19 @@ class _NoteEditorState extends State<NoteEditor> {
   Widget _titleField(BuildContext context) => TextField(
     controller: _title,
     autofocus: !_stored,
-    style: context.text.titleLarge,
+    style: context.text.headlineSmall?.copyWith(fontSize: 26, letterSpacing: -0.5, height: 1.2),
     textCapitalization: TextCapitalization.sentences,
     textInputAction: TextInputAction.next,
-    decoration: const InputDecoration(
+    decoration: InputDecoration(
       hintText: 'Title',
+      hintStyle: context.text.headlineSmall?.copyWith(
+        fontSize: 26,
+        letterSpacing: -0.5,
+        height: 1.2,
+        color: context.colors.faint,
+      ),
       filled: false,
-      contentPadding: EdgeInsets.symmetric(vertical: 10),
+      contentPadding: const EdgeInsets.fromLTRB(0, 12, 0, 10),
       border: InputBorder.none,
       enabledBorder: InputBorder.none,
       focusedBorder: InputBorder.none,
@@ -258,7 +300,7 @@ class _NoteEditorState extends State<NoteEditor> {
     config: QuillEditorConfig(
       expands: true,
       placeholder: 'Start writing',
-      padding: EdgeInsets.fromLTRB(side, 4, side, 24),
+      padding: EdgeInsets.fromLTRB(side, 4, side, NoteToolbar.space + MediaQuery.paddingOf(context).bottom + 16),
       customStyles: noteStyles(context),
       customStyleBuilder: (attribute) => extraNoteStyle(attribute, context.colors),
       keyboardAppearance: Theme.of(context).brightness,
@@ -270,13 +312,13 @@ class _NoteEditorState extends State<NoteEditor> {
     padding: EdgeInsets.fromLTRB(side, 4, side, 24 + MediaQuery.paddingOf(context).bottom),
     children: [
       Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: context.colors.raised, borderRadius: BorderRadius.circular(8)),
+        margin: const EdgeInsets.only(top: 4, bottom: 20),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: context.colors.infoSoft, borderRadius: BorderRadius.circular(Radii.control)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.computer, size: 18, color: context.colors.muted),
+            Icon(Icons.computer, size: 18, color: context.colors.info),
             const SizedBox(width: 10),
             Expanded(child: Text('This note has $reason. Edit it on your computer.')),
           ],

@@ -209,6 +209,8 @@ class TrashRepository {
     } else {
       final repo = db.repositories.where((r) => r.trashType == item['type']).firstOrNull;
       if (repo == null) return false;
+      final pages = repo == db.notes ? payload.remove('ink_pages') : null;
+      if (pages is List) await db.inkPages.saveAll([for (final page in pages) Json.from(page as Map)]);
       await repo.save(payload);
     }
     await remove(id);

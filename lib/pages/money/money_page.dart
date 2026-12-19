@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../controllers/finance.dart';
 import '../../core/format.dart';
+import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../models/sync.dart';
@@ -63,13 +64,27 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     _ensureMonth(context.watch<AppDatabase>(), context.watch<SyncService>());
-    final current = _fin.currentMonth;
+    final current = _fin.currentMonth, c = context.colors;
+    final label = monthLabel(_month), space = label.lastIndexOf(' ');
     return Scaffold(
-      appBar: AppBar(
+      appBar: GlassAppBar(
         title: Semantics(
-          label: 'Money, ${monthLabel(_month)}',
+          label: 'Money, $label',
           excludeSemantics: true,
-          child: FittedBox(fit: BoxFit.scaleDown, child: Text(monthLabel(_month))),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: label.substring(0, space + 1)),
+                  TextSpan(
+                    text: label.substring(space + 1),
+                    style: TextStyle(color: c.faint, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
         actions: [
           const RefreshButton(),
@@ -93,9 +108,22 @@ class _MoneyPageState extends State<MoneyPage> with SingleTickerProviderStateMix
         bottom: TabBar(
           controller: _controller,
           isScrollable: true,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          labelPadding: const EdgeInsets.only(right: 24),
-          tabs: [for (final tab in _tabs) Tab(text: tab)],
+          tabAlignment: TabAlignment.start,
+          padding: const EdgeInsets.fromLTRB(Space.page - 6, 0, Space.page - 6, 6),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+          dividerHeight: 0,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicatorPadding: const EdgeInsets.symmetric(vertical: 7),
+          indicator: ShapeDecoration(
+            color: c.accentSoft,
+            shape: StadiumBorder(side: BorderSide(color: c.accent.withValues(alpha: .32))),
+          ),
+          splashBorderRadius: BorderRadius.circular(Radii.pill),
+          labelColor: c.accentText,
+          unselectedLabelColor: c.text2,
+          labelStyle: context.text.labelLarge?.copyWith(fontSize: 14),
+          unselectedLabelStyle: context.text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+          tabs: [for (final tab in _tabs) Tab(text: tab, height: 48)],
         ),
       ),
       body: TabBarView(

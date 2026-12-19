@@ -55,14 +55,16 @@ class _RefreshButtonState extends State<RefreshButton> with SingleTickerProvider
 }
 
 class PullToRefresh extends StatelessWidget {
-  const PullToRefresh({super.key, required this.child});
+  const PullToRefresh({super.key, required this.child, this.edgeOffset = 0});
   final Widget child;
+  final double edgeOffset;
 
   @override
   Widget build(BuildContext context) {
     final db = context.read<AppDatabase?>();
     if (db == null) return child;
     return RefreshIndicator(
+      edgeOffset: edgeOffset,
       onRefresh: () async {
         final message = await refreshAll(db);
         final failed = const [SyncState.unreachable, SyncState.failed].contains(db.sync.state);

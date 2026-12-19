@@ -8,7 +8,9 @@ import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'emi_fields.dart';
+import 'emi_timeline.dart';
 import 'form.dart';
+import 'money_ui.dart';
 
 class LoansTab extends StatelessWidget {
   const LoansTab(this.fin, this.month, {super.key});
@@ -21,9 +23,14 @@ class LoansTab extends StatelessWidget {
       'loans',
       month,
     ), () => (byName(fin.loans(), 'where'), byName(fin.given(month: month), 'person'), fin.emiStatusesIn(month)));
-    final monthly = loans
-        .where((l) => !FinanceController.loanPaidOff(l) && FinanceController.emiStarted(l, month))
-        .fold(0.0, (sum, l) => sum + toDouble(l['monthly_pay']));
+    final running = [
+      for (final l in loans)
+        if (!FinanceController.loanPaidOff(l) && FinanceController.emiStarted(l, month)) l,
+    ];
+    final monthly = running.fold(0.0, (sum, l) => sum + toDouble(l['monthly_pay']));
+    final remaining = running.fold(0.0, (sum, l) => sum + toDouble(l['amount_rem']));
+    final timeline = [for (final l in loans) (loan: l, stage: _stage(l, FinanceController.statusIn(statuses, l['id'])))]
+      ..sort((a, b) => _order(a).compareTo(_order(b)));
     final owed = given.fold(0.0, (sum, g) => sum + FinanceController.outstanding(g));
     final splits = <String, List<Json>>{};
     for (final g in given) {
@@ -36,13 +43,32 @@ class LoansTab extends StatelessWidget {
     return PageBody(
       key: const PageStorageKey('loans'),
       children: [
-        MoneySection('Loans and EMIs', total: loans.isEmpty ? null : '${money(monthly)} a month'),
-        rowsOr(
-          context,
-          'No loans. Add an EMI to track its monthly payment.',
-          loans,
-          (loan) => _loan(context, loan, FinanceController.statusIn(statuses, loan['id'])),
-        ),
+        if (loans.isNotEmpty)
+          MoneyHero(
+            label: 'EMIs this month',
+            amount: money(monthly),
+            unit: ' a month',
+            caption: running.isEmpty
+                ? 'Nothing to pay this month'
+                : '${running.length} running · ${money(remaining)} left to repay',
+          ),
+        const MoneySection('Loans and EMIs'),
+        if (timeline.isEmpty)
+          const EmptyLine('No loans. Add an EMI to track its monthly payment.')
+        else
+          LazyRows(
+            count: timeline.length,
+            card: false,
+            keyOf: (i) => ValueKey('loan ${timeline[i].loan['id']}'),
+            row: (context, i) => TimelineTile(
+              stage: timeline[i].stage,
+              first: i == 0,
+              last: i == timeline.length - 1,
+              child: Card(
+                child: _loan(context, timeline[i].loan, FinanceController.statusIn(statuses, timeline[i].loan['id'])),
+              ),
+            ),
+          ),
         MoneySection(
           'Money lent',
           action: SectionAction('Add entry', onPressed: () => showGivenForm(context, fin, month)),
@@ -69,19 +95,42 @@ class LoansTab extends StatelessWidget {
     );
   }
 
+  EmiStage _stage(Json loan, String status) {
+    if (FinanceController.loanPaidOff(loan)) return EmiStage.done;
+    if (!FinanceController.emiStarted(loan, month)) return EmiStage.waiting;
+    return switch (status) {
+      paid => EmiStage.paid,
+      pending => EmiStage.due,
+      _ => EmiStage.waiting,
+    };
+  }
+
+  static String _order(({Json loan, EmiStage stage}) item) {
+    final months = toDouble(item.loan['month_rem']).toInt(), name = '${item.loan['where'] ?? ''}'.toLowerCase();
+    final group = switch (item.stage) {
+      EmiStage.paid || EmiStage.due => '0 ${months.toString().padLeft(4, '0')}',
+      EmiStage.waiting => '1 ${item.loan['start_month'] ?? ''}',
+      EmiStage.done => '2',
+    };
+    return '$group $name';
+  }
+
   Widget _loan(BuildContext context, Json loan, String status) {
     final id = '${loan['id']}', paidOff = FinanceController.loanPaidOff(loan), months = loan['month_rem'];
     final progress = paidOff ? 1.0 : fin.db.cached(('loan', id), () => fin.loanProgress(loan));
     final source = '${loan['source'] ?? ''}', card = source.isNotEmpty && fin.kindOf(source) == 'card';
     final waiting = !paidOff && !FinanceController.emiStarted(loan, month);
     return MoneyRow(
+      muted: paidOff,
       title: '${loan['where'] ?? ''}',
-      tag: paidOff || card
+      tag: paidOff || card || waiting
           ? Wrap(
               spacing: 6,
+              runSpacing: 4,
               children: [
-                if (paidOff) const Tag('Paid off', tone: Tone.positive),
+                if (paidOff) const Tag('Paid off', tone: Tone.positive, icon: Icons.check),
                 if (card) const Tag('Card'),
+                if (waiting) Tag(startsLabel('${loan['start_month']}'), tone: Tone.info, icon: Icons.event_outlined),
               ],
             )
           : null,
@@ -96,21 +145,9 @@ class LoansTab extends StatelessWidget {
         if (source.isNotEmpty) source,
       ].join(' · '),
       amount: money(loan['monthly_pay']),
-      below: progress == null ? null : UsageBar(progress, color: context.colors.positive),
+      below: progress == null || waiting ? null : UsageBar(progress, color: context.colors.positive),
       actions: [
-        if (waiting)
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(
-                startsLabel('${loan['start_month']}'),
-                style: TextStyle(fontSize: 13, color: context.colors.muted),
-              ),
-            ),
-          )
-        else
+        if (!waiting && (!paidOff || status == paid))
           StatusMenu(status: status, options: emiStatuses, onChanged: (status) => fin.setEmiStatus(id, month, status)),
       ],
       onTap: () => showLoanForm(context, fin, loan: loan),
@@ -121,7 +158,7 @@ class LoansTab extends StatelessWidget {
     final total = people.fold(0.0, (sum, g) => sum + toDouble(g['amount']));
     final left = people.fold(0.0, (sum, g) => sum + FinanceController.outstanding(g));
     return MoneyRow(
-      leading: Icon(Icons.call_split, size: 22, color: context.colors.muted),
+      leading: const RowGlyph(Icons.call_split),
       title: '${people.first['split_title'] ?? 'Split bill'}',
       tag: left <= 0 ? const Tag('Settled', tone: Tone.positive) : null,
       details: '${money(total - left)} of ${money(total)} back',
@@ -132,6 +169,7 @@ class LoansTab extends StatelessWidget {
     final id = '${entry['id']}', left = FinanceController.outstanding(entry), purpose = '${entry['purpose'] ?? ''}';
     final amount = toDouble(entry['amount']);
     return MoneyRow(
+      leading: InitialGlyph('${entry['person'] ?? ''}'),
       title: '${entry['person'] ?? ''}',
       details: [
         if (purpose.isNotEmpty) purpose,

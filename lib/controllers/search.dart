@@ -1,6 +1,7 @@
 import '../core/format.dart';
 import '../models/database.dart';
 import '../models/merge.dart';
+import 'ink_notes.dart';
 
 enum SearchKind {
   task('Tasks'),
@@ -66,7 +67,9 @@ class RecordSearch {
     }
     for (final n in db.notes.each()) {
       yield null;
-      final plain = text(n['content']).replaceAll(_tags, ' ').replaceAll(_space, ' ').trim();
+      final plain = n['kind'] == 'ink'
+          ? InkNotes.detail(n)
+          : text(n['content']).replaceAll(_tags, ' ').replaceAll(_space, ' ').trim();
       if (has([n['title'], plain])) {
         final title = text(n['title']);
         yield hit(

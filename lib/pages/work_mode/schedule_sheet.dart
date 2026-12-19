@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'labels.dart';
 
 Future<int?> askTime(BuildContext context, int initial) async {
@@ -122,7 +123,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = TextStyle(color: context.colors.muted);
+    final time = context.text.titleSmall?.copyWith(color: context.colors.accentText, fontFeatures: tabular);
     final problem = _s.days.isEmpty
         ? 'Choose at least one day'
         : _s.from == _s.to
@@ -148,17 +149,18 @@ class _ScheduleFormState extends State<_ScheduleForm> {
             ],
           ),
         ),
-        RowGroup(
+        SettingsGroup(
+          inset: 16,
           children: [
             ListTile(
               title: const Text('From'),
-              trailing: Text(minuteClock(_s.from), style: context.text.titleSmall),
+              trailing: Text(minuteClock(_s.from), style: time),
               onTap: () => _time(from: true),
             ),
             ListTile(
               title: const Text('To'),
-              subtitle: _s.to < _s.from ? Text('The next day', style: muted) : null,
-              trailing: Text(minuteClock(_s.to), style: context.text.titleSmall),
+              subtitle: _s.to < _s.from ? const Text('The next day') : null,
+              trailing: Text(minuteClock(_s.to), style: time),
               onTap: () => _time(from: false),
             ),
           ],

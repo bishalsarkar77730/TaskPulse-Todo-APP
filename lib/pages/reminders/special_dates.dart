@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
+import '../calendar/event_chip.dart';
 
 String _date(Json entry) =>
     DateFormat('d MMMM').format(DateTime(2024, (entry['month'] as num).toInt(), (entry['day'] as num).toInt()));
@@ -43,6 +44,7 @@ class SpecialDatesSection extends StatelessWidget {
                 ListTile(
                   key: ValueKey(('special', entry['id'])),
                   onTap: () => showSpecialDateForm(context, entry),
+                  leading: _DateBadge(entry),
                   title: Text(specialTitle(entry)),
                   subtitle: Text(
                     [
@@ -73,6 +75,41 @@ class SpecialDatesSection extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _DateBadge extends StatelessWidget {
+  const _DateBadge(this.entry);
+  final Json entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final date = DateTime(2024, (entry['month'] as num).toInt(), (entry['day'] as num).toInt());
+    return ExcludeSemantics(
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: Container(
+          width: 44,
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          decoration: BoxDecoration(
+            color: c.fill,
+            borderRadius: BorderRadius.circular(Radii.control),
+            border: Border.all(color: c.stroke),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                DateFormat('MMM').format(date).toUpperCase(),
+                style: context.text.labelSmall?.copyWith(color: c.faint, fontSize: 9.5, letterSpacing: 0.8),
+              ),
+              Text('${date.day}', style: context.text.titleMedium?.copyWith(height: 1.1)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -239,26 +276,29 @@ class ComingUpCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = SpecialDatesController(context.watch<AppDatabase>()).comingUp();
     if (items.isEmpty) return const SizedBox.shrink();
+    final c = context.colors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: Space.md),
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
+            spacing: 10,
             children: [
               Semantics(header: true, child: Text('Coming up', style: context.text.titleSmall)),
               for (final item in items)
                 Row(
-                  spacing: 10,
+                  spacing: 12,
                   children: [
-                    Icon(
+                    SoftIcon(
                       specialKind(item.entry) == 'birthday' ? Icons.cake_outlined : Icons.favorite_border,
-                      size: 18,
-                      color: item.days == 0 ? context.colors.accent : context.colors.faint,
+                      size: 32,
+                      iconSize: 17,
+                      color: item.days == 0 ? c.accentText : c.text2,
+                      background: item.days == 0 ? c.accentSoft : c.fill,
                     ),
-                    Expanded(child: Text(comingUpText(item))),
+                    Expanded(child: Text(comingUpText(item), style: context.text.bodyMedium)),
                   ],
                 ),
             ],
@@ -270,32 +310,29 @@ class ComingUpCard extends StatelessWidget {
 }
 
 class SpecialDatesDay extends StatelessWidget {
-  const SpecialDatesDay(this.day, {super.key});
+  const SpecialDatesDay(this.day, {super.key, this.padding = EdgeInsets.zero});
   final DateTime day;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     final entries = SpecialDatesController(context.watch<AppDatabase>()).on(day);
     if (entries.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-      child: RowGroup(
-        children: [
-          for (final entry in entries)
-            ListTile(
-              leading: Icon(specialKind(entry) == 'birthday' ? Icons.cake_outlined : Icons.favorite_border),
-              title: Text(specialTitle(entry)),
-              subtitle: switch (milestone(entry, day)) {
-                final text? => Text(
-                  '${text[0].toUpperCase()}${text.substring(1)}',
-                  style: context.text.bodySmall?.copyWith(color: context.colors.muted),
-                ),
-                null => null,
-              },
-              onTap: () => showSpecialDateForm(context, entry),
-            ),
-        ],
-      ),
+    return EventChips(
+      label: entries.length == 1 ? 'Celebrating' : 'Celebrating ${entries.length}',
+      padding: padding,
+      children: [
+        for (final entry in entries)
+          EventChip(
+            icon: specialKind(entry) == 'birthday' ? Icons.cake_outlined : Icons.favorite_border,
+            label: specialTitle(entry),
+            detail: switch (milestone(entry, day)) {
+              final text? => '${text[0].toUpperCase()}${text.substring(1)}',
+              null => null,
+            },
+            onTap: () => showSpecialDateForm(context, entry),
+          ),
+      ],
     );
   }
 }

@@ -93,7 +93,7 @@ class _SwipeToDeleteState extends State<_SwipeToDelete> {
         alignment: Alignment.centerRight,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Icon(Icons.delete_outline, color: context.colors.background),
+          child: Icon(Icons.delete_outline, color: context.colors.onAccent),
         ),
       ),
     ),
@@ -162,6 +162,7 @@ class _TaskRowState extends State<_TaskRow> with AutomaticKeepAliveClientMixin {
               Padding(
                 padding: const EdgeInsets.only(left: 4, top: 2),
                 child: Checkbox(
+                  shape: const CircleBorder(),
                   value: done,
                   semanticLabel: '${task['text']}',
                   onChanged: (on) => tasks.toggle(widget.date, id, on!),
@@ -223,6 +224,7 @@ class _TaskRowState extends State<_TaskRow> with AutomaticKeepAliveClientMixin {
                         SizedBox(
                           height: 44,
                           child: Checkbox(
+                            shape: const CircleBorder(),
                             value: s['completed'] == true,
                             semanticLabel: '${s['text']}',
                             onChanged: (on) => tasks.toggleSubtask(widget.date, id, '${s['id']}', on!),

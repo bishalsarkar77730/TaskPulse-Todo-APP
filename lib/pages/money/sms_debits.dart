@@ -9,6 +9,7 @@ import '../../services/sms_spending.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'expense_sheet.dart';
+import 'money_ui.dart';
 
 class SmsDebitsSection extends StatelessWidget {
   const SmsDebitsSection(this.fin, {super.key});
@@ -40,6 +41,7 @@ class SmsDebitsSection extends StatelessWidget {
     void add() => showExpenseSheet(context, fin, draft: sms.draftFor(fin, debit), onSaved: () => sms.handled(debit.id));
     return MoneyRow(
       key: ValueKey('sms-${debit.id}'),
+      leading: RowGlyph(Icons.sms_outlined, color: context.colors.accentText, background: context.colors.accentSoft),
       title: debit.merchant ?? 'Bank debit',
       details: details,
       amount: money(debit.amount),

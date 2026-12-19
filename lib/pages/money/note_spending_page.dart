@@ -74,8 +74,8 @@ class _NoteSpendingPageState extends State<NoteSpendingPage> {
     final muted = TextStyle(color: context.colors.muted);
     final names = [for (final id in spending.apps) ?work.app(id)?.name]..sort();
     return Scaffold(
-      appBar: AppBar(title: const Text('Note every payment')),
       body: PageBody(
+        bar: GlassAppBar(title: const Text('Note every payment')),
         children: [
           RowGroup(
             children: [

@@ -5,7 +5,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/theme.dart';
 
-const _cell = 14.0, _step = _cell + 3;
+const _gap = 3.0, _minCell = 13.0, _maxCell = 20.0;
 
 class Heatmap extends StatelessWidget {
   const Heatmap({super.key, required this.counts, this.peak = 1});
@@ -18,7 +18,7 @@ class Heatmap extends StatelessWidget {
     final style = context.text.bodySmall!.copyWith(fontSize: 11, height: 1.2, color: c.faint);
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
     final levels = [
-      c.raised,
+      c.stroke,
       for (final t in const [.3, .5, .75, 1.0]) Color.lerp(c.surface, c.accent, t)!,
     ];
 
@@ -26,7 +26,9 @@ class Heatmap extends StatelessWidget {
       builder: (context, size) {
         final left = scaler.scale(30), top = scaler.scale(17);
         final weeks = (counts.length / 7).ceil();
-        final shown = min(weeks, ((size.maxWidth - left + _step - _cell) / _step).floor());
+        final room = size.maxWidth - left + _gap;
+        final shown = max(1, min(weeks, (room / (_minCell + _gap)).floor()));
+        final step = min(room / shown, _maxCell + _gap), cell = step - _gap;
         final days = counts.keys.skip((weeks - shown) * 7).toList();
         final done = days.where((d) => counts[d]! > 0).length;
         final caption = shown >= 52
@@ -48,14 +50,14 @@ class Heatmap extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     spacing: 3,
                     children: [
-                      if (peak > 1) Text('Less', style: style),
+                      if (peak > 1) Flexible(child: Text('Less', style: style)),
                       for (final color in peak > 1 ? levels : [levels.last])
                         Container(
                           width: 12,
                           height: 12,
                           decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
                         ),
-                      Text(peak > 1 ? 'More' : 'Done', style: style),
+                      Flexible(child: Text(peak > 1 ? 'More' : 'Done', style: style)),
                     ],
                   ),
                 ),
@@ -65,8 +67,10 @@ class Heatmap extends StatelessWidget {
             Semantics(
               label: '$caption: checked in on $done of ${days.length} days',
               child: CustomPaint(
-                size: Size(left + shown * _step - (_step - _cell), top + 7 * _step - (_step - _cell)),
+                size: Size(left + shown * step - _gap, top + 7 * step - _gap),
                 painter: _HeatmapPainter(
+                  cell: cell,
+                  step: step,
                   counts: counts,
                   days: days,
                   peak: peak,
@@ -88,6 +92,8 @@ class Heatmap extends StatelessWidget {
 
 class _HeatmapPainter extends CustomPainter {
   _HeatmapPainter({
+    required this.cell,
+    required this.step,
     required this.counts,
     required this.days,
     required this.peak,
@@ -106,7 +112,7 @@ class _HeatmapPainter extends CustomPainter {
   final Color today;
   final TextStyle style;
   final TextScaler scaler;
-  final double left, top;
+  final double left, top, cell, step;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -121,20 +127,21 @@ class _HeatmapPainter extends CustomPainter {
     }
 
     for (final (row, name) in const [(0, 'Mon'), (2, 'Wed'), (4, 'Fri')]) {
-      label(name, Offset(0, top + row * _step - 1));
+      label(name, Offset(0, top + row * step + (cell - 14) / 2 - 1));
     }
     for (final (i, day) in days.indexed) {
-      final rect = Rect.fromLTWH(left + i ~/ 7 * _step, top + i % 7 * _step, _cell, _cell);
+      final rect = Rect.fromLTWH(left + i ~/ 7 * step, top + i % 7 * step, cell, cell);
       if (i % 7 == 0 && day.day <= 7 && rect.left + 24 < size.width) {
         label(DateFormat('MMM').format(day), Offset(rect.left, 0));
       }
-      final count = counts[day]!, box = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+      final count = counts[day]!, box = RRect.fromRectAndRadius(rect, Radius.circular(cell / 4.5));
       canvas.drawRRect(box, Paint()..color = levels[count <= 0 ? 0 : (count / peak * 4).ceil().clamp(1, 4)]);
       if (i == days.length - 1) {
         final outline = Paint()
           ..color = today
+          ..strokeWidth = 1.5
           ..style = PaintingStyle.stroke;
-        canvas.drawRRect(box.deflate(.5), outline);
+        canvas.drawRRect(box.inflate(1), outline);
       }
     }
   }

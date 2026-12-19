@@ -7,7 +7,9 @@ import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../services/work_mode.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'end_early_page.dart';
+import 'focus_ring.dart';
 import 'history_page.dart';
 import 'labels.dart';
 import 'mode_editor_page.dart';
@@ -54,11 +56,12 @@ class WorkModePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final work = context.watch<WorkMode>();
+    final work = context.watch<WorkMode>(), c = context.colors;
     return SummaryHost(
       child: Scaffold(
-        appBar: AppBar(title: const Text('Work mode')),
         body: PageBody(
+          bar: GlassAppBar(title: const Text('Work mode')),
+          padding: const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 48),
           children: [
             if (work.isOn) _Running(work) else _Start(work),
             if (!work.isAndroid) const _IphoneHelp(),
@@ -66,16 +69,18 @@ class WorkModePage extends StatelessWidget {
               const SizedBox(height: 16),
               const _Info('Silencing apps needs Android 8 or later. The timer, breaks and history work on this phone.'),
             ],
-            const SectionTitle('Modes'),
-            RowGroup(
+            SettingsGroup(
+              title: 'Modes',
+              inset: 16,
               children: [
                 for (final m in work.modes)
                   ListTile(
                     contentPadding: const EdgeInsets.only(left: 16, right: 4),
                     title: Text(m.name),
-                    subtitle: Text(_about(work, m), style: _muted(context)),
+                    subtitle: Text(_about(work, m)),
                     trailing: PopupMenuButton<void>(
                       tooltip: 'Options for ${m.name}',
+                      icon: Icon(Icons.more_horiz, color: c.text2),
                       itemBuilder: (_) => [
                         PopupMenuItem(onTap: () => _addMode(context, work, m), child: const Text('Duplicate')),
                         PopupMenuItem(
@@ -88,29 +93,28 @@ class WorkModePage extends StatelessWidget {
                     onTap: () => _open(context, ModeEditorPage(m.id)),
                   ),
                 ListTile(
-                  title: const Text('Add a mode'),
-                  trailing: const Padding(padding: EdgeInsets.only(right: 12), child: Icon(Icons.add)),
-                  contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                  leading: Icon(Icons.add, color: c.accentText),
+                  title: Text('Add a mode', style: TextStyle(color: c.accentText)),
                   onTap: () => _addMode(context, work),
                 ),
               ],
             ),
-            const SectionTitle('Focused time'),
+            const GroupLabel('Focused time'),
             const FocusTotals(),
-            const SizedBox(height: 10),
-            RowGroup(
+            const SizedBox(height: 12),
+            SettingsGroup(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.history),
-                  title: const Text('History'),
-                  trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
+                SettingsRow(
+                  Icons.history,
+                  'History',
+                  opens: true,
                   onTap: () => _open(context, const WorkHistoryPage()),
                 ),
                 if (work.supported)
-                  ListTile(
-                    leading: const Icon(Icons.dashboard_customize_outlined),
-                    title: const Text('Add to quick settings'),
-                    subtitle: Text('Turn it on and off from the top of the screen', style: _muted(context)),
+                  SettingsRow(
+                    Icons.dashboard_customize_outlined,
+                    'Add to quick settings',
+                    detail: 'Turn it on and off from the top of the screen',
                     onTap: () => _addTile(context, work),
                   ),
               ],
@@ -143,12 +147,7 @@ class _Info extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Text(text, style: _muted(context)),
-    ),
-  );
+  Widget build(BuildContext context) => Callout(icon: Icons.info_outline, text: text);
 }
 
 class _Start extends StatefulWidget {
@@ -170,7 +169,8 @@ class _StartState extends State<_Start> with AutomaticKeepAliveClientMixin {
       context,
       title: 'Work on',
       builder: (context) => [
-        RowGroup(
+        SettingsGroup(
+          inset: 16,
           children: [
             for (final t in tasks) ListTile(title: Text(t.text), onTap: () => Navigator.pop(context, (task: t))),
             ListTile(
@@ -206,49 +206,88 @@ class _StartState extends State<_Start> with AutomaticKeepAliveClientMixin {
     ];
     final task = tasks.where((t) => t.id == _task?.id).firstOrNull;
     if (task == null) _task = null;
-    final setUp = work.supported && !work.isReady(mode);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          work.supported
-              ? 'One tap keeps the apps you choose quiet for a while. People you choose still get through.'
-              : 'A timer for working without interruption, with breaks and a history.',
-          style: _muted(context),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
+    final setUp = work.supported && !work.isReady(mode), c = context.colors;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final m in work.modes)
-              ChoiceChip(label: Text(m.name), selected: m.id == mode.id, onSelected: (_) => work.choose(m)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (setUp)
-          _SetUp(work, mode)
-        else ...[
-          if (tasks.isNotEmpty) ...[
-            RowGroup(
+            Text(
+              work.supported
+                  ? 'One tap keeps the apps you choose quiet for a while. People you choose still get through.'
+                  : 'A timer for working without interruption, with breaks and a history.',
+              style: _muted(context),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                ListTile(
-                  leading: const Icon(Icons.check_circle_outline),
-                  title: Text(task?.text ?? 'Choose a task to work on', maxLines: 4, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    task == null ? 'Optional' : 'You are asked about it at the end',
-                    style: _muted(context),
-                  ),
-                  trailing: Icon(Icons.chevron_right, size: 20, color: context.colors.faint),
-                  onTap: () => _chooseTask(tasks),
-                ),
+                for (final m in work.modes)
+                  ChoiceChip(label: Text(m.name), selected: m.id == mode.id, onSelected: (_) => work.choose(m)),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
+            if (setUp)
+              _SetUp(work, mode)
+            else ...[
+              Center(
+                child: FocusRing(
+                  size: 184,
+                  share: 0,
+                  child: SizedBox(
+                    width: 136,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        children: [
+                          Text(
+                            mode.until == null ? mode.name : '${mode.name} until',
+                            style: context.text.labelMedium?.copyWith(color: c.text2),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            mode.until == null ? minutesLabel(mode.minutes) : minuteClock(mode.until!),
+                            style: context.text.displaySmall?.copyWith(fontSize: 32, letterSpacing: -.8),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              if (tasks.isNotEmpty) ...[
+                Material(
+                  color: c.fill,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(Radii.control),
+                    side: BorderSide(color: c.stroke),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.only(left: 14, right: 10),
+                    horizontalTitleGap: 12,
+                    leading: Icon(
+                      task == null ? Icons.radio_button_unchecked : Icons.check_circle_outline,
+                      color: task == null ? c.text2 : c.accentText,
+                    ),
+                    title: Text(task?.text ?? 'Choose a task to work on', maxLines: 4, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(task == null ? 'Optional' : 'You are asked about it at the end'),
+                    trailing: const Chevron(),
+                    onTap: () => _chooseTask(tasks),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              FilledButton(onPressed: _start, child: Text('Turn on ${mode.name} ${lengthLabel(mode)}')),
+            ],
           ],
-          FilledButton(onPressed: _start, child: Text('Turn on ${mode.name} ${lengthLabel(mode)}')),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -261,32 +300,34 @@ class _SetUp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = _muted(context), access = work.hasAccess;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(access ? 'Choose the apps to silence' : 'Allow notification access', style: context.text.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              access
-                  ? 'Which apps should stay quiet during ${mode.name}? You can change them at any time.'
-                  : 'To hold notifications, TaskPulse needs Android\'s permission to read them. While Work mode is on it '
-                        'looks at which app a notification is from and who sent it, and at the text only if you add '
-                        'urgent words. This happens in the phone\'s memory. Only how many were held is kept; nothing is sent.',
-              style: muted,
-            ),
-            const SizedBox(height: 14),
-            if (access)
-              FilledButton(onPressed: () => openAppChoice(context, work, mode.id), child: const Text('Choose apps'))
-            else ...[
-              FilledButton(onPressed: work.openAccessSettings, child: const Text('Open Android settings')),
-              RestrictedNote(work),
-            ],
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(child: SoftIcon(access ? Icons.apps : Icons.notifications_paused_outlined, size: 52, iconSize: 24)),
+        const SizedBox(height: 14),
+        Text(
+          access ? 'Choose the apps to silence' : 'Allow notification access',
+          style: context.text.titleMedium,
+          textAlign: TextAlign.center,
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          access
+              ? 'Which apps should stay quiet during ${mode.name}? You can change them at any time.'
+              : 'To hold notifications, TaskPulse needs Android\'s permission to read them. While Work mode is on it '
+                    'looks at which app a notification is from and who sent it, and at the text only if you add '
+                    'urgent words. This happens in the phone\'s memory. Only how many were held is kept; nothing is sent.',
+          style: muted,
+          textAlign: access ? TextAlign.center : TextAlign.start,
+        ),
+        const SizedBox(height: 18),
+        if (access)
+          FilledButton(onPressed: () => openAppChoice(context, work, mode.id), child: const Text('Choose apps'))
+        else ...[
+          FilledButton(onPressed: work.openAccessSettings, child: const Text('Open Android settings')),
+          RestrictedNote(work),
+        ],
+      ],
     );
   }
 }
@@ -305,67 +346,101 @@ class _Running extends StatelessWidget {
       detail = phase.until == active.end ? '$name ends then.' : 'Then back to $name until ${clock(active.end)}.';
     } else {
       title = '$name until ${clock(active.end)}';
-      detail =
-          '${leftLabel(active.end.difference(now))} left'
-          '${active.mode.breaks && phase.until != active.end ? ', next break at ${clock(phase.until)}' : ''}';
+      detail = active.mode.breaks && phase.until != active.end ? 'Take the next break at ${clock(phase.until)}.' : '';
     }
+    final c = context.colors, left = (phase.resting ? phase.until : active.end).difference(now);
+    final breakButtons = phase.resting && phase.until != active.end;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (work.needsAttention) ...[
           Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PermissionRow(
-                  title: 'Apps aren\'t being silenced',
-                  reason: work.hasAccess
-                      ? 'Android has stopped TaskPulse in the background. Open the settings, turn notification access off '
-                            'and on again, and let TaskPulse run without battery limits.'
-                      : 'Notification access was turned off. Allow it again to silence apps.',
-                  onTap: work.openAccessSettings,
-                ),
-              ],
+            child: PermissionRow(
+              title: 'Apps aren\'t being silenced',
+              reason: work.hasAccess
+                  ? 'Android has stopped TaskPulse in the background. Open the settings, turn notification access off '
+                        'and on again, and let TaskPulse run without battery limits.'
+                  : 'Notification access was turned off. Allow it again to silence apps.',
+              onTap: work.openAccessSettings,
             ),
           ),
           const SizedBox(height: 12),
         ],
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(title, style: context.text.titleLarge),
-                const SizedBox(height: 4),
-                Text(detail, style: muted),
-                if (active.scheduled) Text('Turned on by its schedule.', style: muted),
-                if (active.task case final task?) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Icon(Icons.check_circle_outline, size: 18, color: context.colors.accent),
+                Center(
+                  child: FocusRing(
+                    size: 200,
+                    share: active.share(now),
+                    child: SizedBox(
+                      width: 148,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          children: [
+                            if (phase.resting) ...[
+                              Icon(Icons.coffee_outlined, size: 20, color: c.text2),
+                              const SizedBox(height: 4),
+                            ],
+                            Text(
+                              leftLabel(left),
+                              style: context.text.displaySmall?.copyWith(fontSize: 32, letterSpacing: -.8),
+                            ),
+                            Text('left', style: context.text.labelMedium?.copyWith(color: c.text2)),
+                          ],
+                        ),
                       ),
-                      Expanded(child: Text(task.text)),
-                    ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Text(title, style: context.text.titleLarge, textAlign: TextAlign.center),
+                if (detail.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(detail, style: muted, textAlign: TextAlign.center),
+                ],
+                if (active.scheduled) Text('Turned on by its schedule.', style: muted, textAlign: TextAlign.center),
+                if (active.task case final task?) ...[
+                  const SizedBox(height: 14),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+                      decoration: BoxDecoration(
+                        color: c.fill,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                        border: Border.all(color: c.stroke),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          Icon(Icons.check_circle_outline, size: 18, color: c.accentText),
+                          Flexible(child: Text(task.text)),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
                 if (work.supported) ...[
                   const SizedBox(height: 12),
-                  Text(held.isEmpty ? 'Nothing held so far.' : 'Held so far: ${heldLabel(held)}', style: muted),
+                  Text(
+                    held.isEmpty ? 'Nothing held so far.' : 'Held so far: ${heldLabel(held)}',
+                    style: context.text.bodySmall?.copyWith(color: c.faint, fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 Wrap(
+                  alignment: WrapAlignment.center,
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (phase.resting && phase.until != active.end)
-                      FilledButton(onPressed: work.skipBreak, child: const Text('End the break')),
-                    if (phase.resting && phase.until != active.end)
+                    if (breakButtons) FilledButton(onPressed: work.skipBreak, child: const Text('End the break')),
+                    if (breakButtons)
                       OutlinedButton(onPressed: () => work.extendBreak(5), child: const Text('5 more minutes')),
                     if (!phase.resting && !active.scheduled)
                       OutlinedButton(onPressed: () => work.extend(15), child: const Text('Add 15 min')),
@@ -391,34 +466,46 @@ class _IphoneHelp extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const SectionTitle('Silencing apps on iPhone'),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 10,
-            children: [
-              const Text('Apple doesn\'t let an app silence other apps. Your iPhone\'s own Focus does it well:'),
-              for (final (i, step) in _steps.indexed)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 10,
-                  children: [
-                    Text('${i + 1}.', style: context.text.titleSmall?.copyWith(color: context.colors.accent)),
-                    Expanded(child: Text(step)),
-                  ],
-                ),
-              Text('Turn on both, and TaskPulse keeps the time, breaks and history.', style: _muted(context)),
-            ],
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const GroupLabel('Silencing apps on iPhone'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 14,
+              children: [
+                const Text('Apple doesn\'t let an app silence other apps. Your iPhone\'s own Focus does it well:'),
+                for (final (i, step) in _steps.indexed)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 12,
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.accentSoft),
+                        child: Text(
+                          '${i + 1}',
+                          style: context.text.labelMedium?.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Expanded(child: Text(step)),
+                    ],
+                  ),
+                Text('Turn on both, and TaskPulse keeps the time, breaks and history.', style: _muted(context)),
+              ],
+            ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _WhatItDoes extends StatelessWidget {
@@ -442,19 +529,19 @@ class _WhatItDoes extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const SectionTitle('Good to know'),
+      const GroupLabel('Good to know'),
       Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 18, 16),
           child: Column(
-            spacing: 12,
+            spacing: 14,
             children: [
               for (final (icon, text) in _facts)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 12,
                   children: [
-                    Icon(icon, size: 20, color: context.colors.muted),
+                    Icon(icon, size: 20, color: context.colors.faint),
                     Expanded(child: Text(text, style: _muted(context))),
                   ],
                 ),

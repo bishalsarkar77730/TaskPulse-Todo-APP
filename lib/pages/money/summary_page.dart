@@ -10,6 +10,7 @@ import '../../models/merge.dart';
 import '../../services/money_watch.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
+import 'money_ui.dart';
 
 void openMonthSummary(BuildContext context, FinanceController fin, {String? month}) => Navigator.of(context).push(
   MaterialPageRoute<void>(
@@ -63,47 +64,68 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
     final cards = s['cards'] as List<Json>, emis = s['emis'] as List<Json>;
     final worth = s['net_worth'] as double?, change = s['net_worth_change'] as double?;
     return Scaffold(
-      appBar: AppBar(
-        title: FittedBox(fit: BoxFit.scaleDown, child: Text('Summary for ${monthLabel(_month)}')),
-        actions: [
-          IconButton(
-            tooltip: 'Previous month',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: () => setState(() => _month = shiftMonth(_month, -1)),
-          ),
-          IconButton(
-            tooltip: 'Next month',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: _month.compareTo(fin.currentMonth) >= 0
-                ? null
-                : () => setState(() => _month = shiftMonth(_month, 1)),
-          ),
-        ],
-      ),
       body: PageBody(
+        bar: GlassAppBar(
+          large: false,
+          title: FittedBox(fit: BoxFit.scaleDown, child: Text('Summary for ${monthLabel(_month)}')),
+          actions: [
+            IconButton(
+              tooltip: 'Previous month',
+              icon: const Icon(Icons.chevron_left),
+              onPressed: () => setState(() => _month = shiftMonth(_month, -1)),
+            ),
+            IconButton(
+              tooltip: 'Next month',
+              icon: const Icon(Icons.chevron_right),
+              onPressed: _month.compareTo(fin.currentMonth) >= 0
+                  ? null
+                  : () => setState(() => _month = shiftMonth(_month, 1)),
+            ),
+          ],
+        ),
         children: [
-          const SizedBox(height: 8),
-          TileGrid(
-            children: [
-              StatTile(
-                label: 'Spent',
-                value: money(spent),
-                hint: budget == null
-                    ? null
-                    : spent > budget
-                    ? '${money(spent - budget)} over the ${money(budget)} budget'
-                    : '${money(budget - spent)} left of ${money(budget)}',
-                color: budget != null && spent > budget ? c.negative : null,
-              ),
-              if (worth != null)
-                StatTile(
-                  label: _month == fin.currentMonth ? 'Net worth' : 'Net worth at month end',
-                  value: money(worth),
-                  hint: change == null ? null : '${change >= 0 ? '+' : ''}${money(change)} on the month before',
-                  color: change == null || change == 0 ? null : (change > 0 ? c.positive : c.negative),
-                ),
-            ],
+          MoneyHero(
+            label: 'Spent in ${monthLabel(_month)}',
+            amount: money(spent),
+            caption: budget == null
+                ? null
+                : spent > budget
+                ? '${money(spent - budget)} over the ${money(budget)} budget'
+                : '${money(budget - spent)} left of ${money(budget)}',
+            captionColor: budget != null && spent > budget ? c.negative : null,
+            badge: budget == null || budget <= 0
+                ? null
+                : Tag(
+                    '${(spent / budget * 100).round()}% of budget',
+                    tone: spent > budget
+                        ? Tone.negative
+                        : spent > budget * .85
+                        ? Tone.warning
+                        : Tone.neutral,
+                    icon: spent > budget
+                        ? Icons.error_outline
+                        : spent > budget * .85
+                        ? Icons.warning_amber_rounded
+                        : null,
+                  ),
+            progress: budget == null || budget <= 0 ? null : spent / budget,
+            progressColor: budget == null
+                ? c.text2
+                : spent > budget
+                ? c.negative
+                : spent > budget * .85
+                ? c.warning
+                : c.text2,
           ),
+          if (worth != null)
+            FigureStrip([
+              (
+                label: _month == fin.currentMonth ? 'Net worth' : 'Net worth at month end',
+                value: money(worth),
+                hint: change == null ? null : '${change >= 0 ? '+' : ''}${money(change)} on the month before',
+                color: change == null || change == 0 ? null : (change > 0 ? c.positive : c.negative),
+              ),
+            ]),
           const SectionTitle('Top categories'),
           if (top.isEmpty)
             _empty(context, 'Nothing spent in ${monthLabel(_month)}.')
@@ -112,6 +134,7 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
               children: [
                 for (final t in top)
                   MoneyRow(
+                    leading: RowGlyph(categoryIcon('${t['category']}')),
                     title: '${t['category']}',
                     details: '${((t['share'] as double) * 100).round()}% of spending',
                     amount: money(t['amount']),
@@ -128,6 +151,7 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
                 for (final b in paidBills)
                   MoneyRow(
                     title: '${b['name']}',
+                    leading: RowGlyph(b['subscription'] == true ? Icons.autorenew : Icons.receipt_long_outlined),
                     tag: b['subscription'] == true ? const Tag('Subscription') : null,
                     amount: money(b['amount']),
                   ),
@@ -139,6 +163,7 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
               children: [
                 for (final card in cards)
                   MoneyRow(
+                    leading: const RowGlyph(Icons.credit_card),
                     title: '${card['name']}',
                     details: card['available'] == null ? 'No limit set' : 'Available ${money(card['available'])}',
                     amount: '${money(card['owed'])} owed',
@@ -152,6 +177,7 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
               children: [
                 for (final emi in emis)
                   MoneyRow(
+                    leading: const RowGlyph(Icons.event_repeat_outlined),
                     title: '${emi['name']}',
                     details: [
                       '${emi['months_left']} ${emi['months_left'] == 1 ? 'month' : 'months'} left',
@@ -168,10 +194,5 @@ class _MonthSummaryPageState extends State<MonthSummaryPage> {
     );
   }
 
-  Widget _empty(BuildContext context, String text) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Text(text, style: TextStyle(color: context.colors.muted)),
-    ),
-  );
+  Widget _empty(BuildContext context, String text) => EmptyLine(text);
 }

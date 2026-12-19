@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../controllers/stakes.dart';
 import '../core/theme.dart';
+import 'glass.dart';
 
 bool hasMotion(BuildContext context) => !MediaQuery.disableAnimationsOf(context);
 
@@ -57,7 +58,7 @@ class _CheckCircleState extends State<CheckCircle> with SingleTickerProviderStat
         child: InkResponse(
           radius: widget.size / 2 + 6,
           onTap: () {
-            widget.checked ? HapticFeedback.selectionClick() : HapticFeedback.mediumImpact();
+            widget.checked ? HapticFeedback.selectionClick() : HapticFeedback.lightImpact();
             widget.onTap();
           },
           child: CustomPaint(
@@ -297,7 +298,7 @@ Future<bool> _show(
   required String main,
   String? other,
 }) async =>
-    await showDialog<bool>(
+    await showGlassDialog<bool>(
       context: context,
       builder: (context) => Dialog(
         constraints: const BoxConstraints(maxWidth: 400),

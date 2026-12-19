@@ -8,56 +8,78 @@ class NoteToolbar extends StatelessWidget {
   const NoteToolbar(this.controller, {super.key});
   final QuillController controller;
 
-  static const _buttonSize = 46.0;
+  static const _height = 52.0, _min = 44.0, _wide = 48.0, _inset = 4.0;
+  static const space = _height + 12;
 
   @override
-  Widget build(BuildContext context) => TextFieldTapRegion(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        border: Border(top: BorderSide(color: context.colors.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 50,
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              final buttons = _buttons(context);
-              return LayoutBuilder(
-                builder: (context, size) {
-                  if (size.maxWidth < buttons.length * _buttonSize) {
-                    return ListView(scrollDirection: Axis.horizontal, children: buttons);
-                  }
-                  return Row(
-                    mainAxisAlignment: size.maxWidth < 520 ? MainAxisAlignment.spaceEvenly : MainAxisAlignment.center,
-                    children: buttons,
-                  );
-                },
-              );
-            },
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return TextFieldTapRegion(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(8, 0, 8, bottom + 10),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 8 * _wide + 2 * _inset + 30),
+            child: GlassSurface(
+              level: Glass.raised,
+              blur: true,
+              shadow: true,
+              radius: const BorderRadius.all(Radius.circular(_height / 2 + _inset)),
+              child: SizedBox(
+                height: _height + 2 * _inset,
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => LayoutBuilder(
+                    builder: (context, size) {
+                      final groups = _groups(context);
+                      final count = groups.fold(0, (n, g) => n + g.length);
+                      final room = size.maxWidth - 2 * _inset;
+                      if (room / count < _min) {
+                        return ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.all(_inset),
+                          children: [
+                            for (final group in groups)
+                              for (final button in group) SizedBox(width: _wide, child: button),
+                          ],
+                        );
+                      }
+                      final split = room >= count * _wide + (groups.length - 1) * 15;
+                      return Padding(
+                        padding: const EdgeInsets.all(_inset),
+                        child: Row(
+                          children: [
+                            for (final (i, group) in groups.indexed) ...[
+                              if (i > 0 && split) const _Rule(),
+                              for (final button in group) Expanded(child: button),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  List<Widget> _buttons(BuildContext context) {
+  List<List<Widget>> _groups(BuildContext context) {
     final c = context.colors, style = controller.getSelectionStyle().attributes;
-    Widget button(IconData icon, String tooltip, bool on, VoidCallback onPressed) => SizedBox.square(
-      dimension: _buttonSize,
-      child: IconButton(
-        tooltip: tooltip,
-        isSelected: on,
-        icon: Icon(icon, size: 22),
-        style: IconButton.styleFrom(
-          foregroundColor: on ? c.accent : c.muted,
-          backgroundColor: on ? c.accentSoft : null,
-          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
-        ),
-        onPressed: onPressed,
+    Widget button(IconData icon, String tooltip, bool on, VoidCallback onPressed) => IconButton(
+      tooltip: tooltip,
+      isSelected: on,
+      icon: Icon(icon, size: 22),
+      style: IconButton.styleFrom(
+        minimumSize: const Size(_min, _height),
+        foregroundColor: on ? c.accentText : c.text2,
+        backgroundColor: on ? c.accentSoft : null,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(_height / 2))),
       ),
+      onPressed: onPressed,
     );
     Widget toggle(IconData icon, String tooltip, Attribute<dynamic> attribute) {
       final value = style[attribute.key]?.value;
@@ -71,14 +93,18 @@ class NoteToolbar extends StatelessWidget {
     }
 
     return [
-      toggle(Icons.format_bold, 'Bold', Attribute.bold),
-      toggle(Icons.format_italic, 'Italic', Attribute.italic),
-      toggle(Icons.format_underlined, 'Underline', Attribute.underline),
-      toggle(Icons.format_strikethrough, 'Strikethrough', Attribute.strikeThrough),
-      toggle(Icons.title, 'Heading', Attribute.h2),
-      toggle(Icons.format_list_bulleted, 'Bulleted list', Attribute.ul),
-      toggle(Icons.format_list_numbered, 'Numbered list', Attribute.ol),
-      button(Icons.link, 'Link', style[Attribute.link.key]?.value != null, () => _editLink(context)),
+      [
+        toggle(Icons.format_bold, 'Bold', Attribute.bold),
+        toggle(Icons.format_italic, 'Italic', Attribute.italic),
+        toggle(Icons.format_underlined, 'Underline', Attribute.underline),
+        toggle(Icons.format_strikethrough, 'Strikethrough', Attribute.strikeThrough),
+      ],
+      [
+        toggle(Icons.title, 'Heading', Attribute.h2),
+        toggle(Icons.format_list_bulleted, 'Bulleted list', Attribute.ul),
+        toggle(Icons.format_list_numbered, 'Numbered list', Attribute.ol),
+      ],
+      [button(Icons.link, 'Link', style[Attribute.link.key]?.value != null, () => _editLink(context))],
     ];
   }
 
@@ -110,6 +136,18 @@ class NoteToolbar extends StatelessWidget {
     }
     controller.formatText(start, result.text.length, LinkAttribute(result.address));
   }
+}
+
+class _Rule extends StatelessWidget {
+  const _Rule();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    height: 24,
+    margin: const EdgeInsets.symmetric(horizontal: 7),
+    color: context.colors.strokeStrong,
+  );
 }
 
 const _schemes = {'http', 'https', 'mailto', 'tel'};

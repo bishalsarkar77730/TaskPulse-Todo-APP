@@ -74,6 +74,8 @@ class MoneyRow extends StatelessWidget {
     this.actions = const [],
     this.below,
     this.onTap,
+    this.muted = false,
+    this.quietAmount = false,
   });
 
   final String title, details;
@@ -82,56 +84,96 @@ class MoneyRow extends StatelessWidget {
   final Widget? tag, leading, below;
   final List<Widget> actions;
   final VoidCallback? onTap;
+  final bool muted, quietAmount;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors, large = largeText(context);
     final value = amount == null
         ? null
         : Text(
             amount!,
-            style: context.text.titleSmall?.copyWith(
-              color: amountColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: quietAmount
+                ? context.text.bodyMedium?.copyWith(fontSize: 14, color: amountColor ?? c.faint)
+                : context.text.titleSmall?.copyWith(
+                    fontSize: 15,
+                    color: amountColor ?? (muted ? c.text2 : null),
+                    fontFeatures: tabular,
+                  ),
           );
-    final beside = largeText(context) ? null : value, under = largeText(context) ? value : null;
+    final side = !large && actions.length == 1 && value != null;
+    final bottom = side ? const <Widget>[] : actions;
+    final beside = large
+        ? null
+        : side
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 1), child: value),
+              actions.single,
+            ],
+          )
+        : value;
+    final under = large ? value : null;
     return InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(14, 11, 14, actions.isEmpty || largeText(context) ? 11 : 3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (leading != null) ...[leading!, const SizedBox(width: 12)],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(title, style: context.text.bodyLarge?.copyWith(fontSize: 15)),
-                          ?tag,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, actions.isEmpty ? 12 : 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                crossAxisAlignment: side ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                children: [
+                  if (leading != null) ...[leading!, const SizedBox(width: 14)],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              title,
+                              style: context.text.bodyLarge?.copyWith(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w500,
+                                color: muted ? c.text2 : null,
+                              ),
+                            ),
+                            ?tag,
+                          ],
+                        ),
+                        if (details.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(details, style: context.text.bodySmall?.copyWith(color: c.text2, fontSize: 13)),
                         ],
-                      ),
-                      if (details.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(details, style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+                        if (under != null) ...[const SizedBox(height: 4), under],
                       ],
-                      if (under != null) ...[const SizedBox(height: 4), under],
-                    ],
+                    ),
+                  ),
+                  if (beside != null) ...[const SizedBox(width: 16), beside],
+                ],
+              ),
+              if (below != null) ...[SizedBox(height: side ? 4 : 10), below!, if (side) const SizedBox(height: 8)],
+              if (bottom.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: bottom,
                   ),
                 ),
-                if (beside != null) ...[const SizedBox(width: 12), beside],
-              ],
-            ),
-            if (below != null) ...[const SizedBox(height: 8), below!],
-            if (actions.isNotEmpty) Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -149,11 +191,11 @@ class StatusMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final color = switch (status) {
-      paid || returned => c.positive,
-      pending => c.warning,
-      'Partial' => c.accent,
-      _ => c.muted,
+    final (color, fill, icon) = switch (status) {
+      paid || returned => (c.positive, c.positiveSoft, Icons.check_circle_outline),
+      pending => (c.warning, c.warningSoft, Icons.schedule),
+      'Partial' => (c.info, c.infoSoft, Icons.timelapse),
+      _ => (c.text2, c.fill, Icons.remove_circle_outline),
     };
     return PopupMenuButton<String>(
       tooltip: 'Change status',
@@ -165,24 +207,26 @@ class StatusMenu extends StatelessWidget {
         for (final option in {...options, status}) PopupMenuItem(value: option, child: Text(statusLabel(option))),
       ],
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: 48),
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 4, 5, 4),
-            decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(6)),
+            padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
+            decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(Radii.pill)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Icon(icon, size: 14, color: color),
+                const SizedBox(width: 5),
                 Flexible(
                   child: Text(
                     statusLabel(status),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
+                    style: context.text.labelMedium?.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: color),
                   ),
                 ),
-                const SizedBox(width: 2),
-                Icon(Icons.arrow_drop_down, size: 18, color: c.muted),
+                const SizedBox(width: 1),
+                Icon(Icons.expand_more, size: 16, color: color),
               ],
             ),
           ),
@@ -199,19 +243,43 @@ class UsageBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: LinearProgressIndicator(value: ratio.clamp(0, 1), color: color ?? context.colors.chart[1]),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: LinearProgressIndicator(
+        value: ratio.clamp(0, 1),
+        minHeight: 4,
+        color: color ?? context.colors.faint,
+        backgroundColor: context.colors.stroke,
+      ),
+    ),
   );
 }
 
 Widget rowsOr(BuildContext context, String empty, List<Json> records, Widget Function(Json record) row) =>
     records.isNotEmpty
     ? LazyRows(count: records.length, keyOf: (i) => ValueKey(records[i]['id'] ?? i), row: (_, i) => row(records[i]))
-    : Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(empty, style: TextStyle(color: context.colors.muted)),
-        ),
-      );
+    : EmptyLine(empty);
+
+class EmptyLine extends StatelessWidget {
+  const EmptyLine(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Radii.card),
+        border: Border.all(color: c.strokeStrong),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Text(text, style: context.text.bodyMedium?.copyWith(color: c.text2)),
+      ),
+    );
+  }
+}
 
 class MoneySection extends StatelessWidget {
   const MoneySection(this.title, {super.key, this.total, this.action});
@@ -223,7 +291,10 @@ class MoneySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final trailing = total == null
         ? action
-        : Text(total!, style: context.text.titleSmall?.copyWith(color: context.colors.muted));
+        : Text(
+            total!,
+            style: context.text.titleSmall?.copyWith(color: context.colors.text2, fontFeatures: tabular),
+          );
     if (!largeText(context) || trailing == null) return SectionTitle(title, trailing: trailing);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,8 +312,12 @@ class SectionAction extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) =>
-      TextButton.icon(onPressed: onPressed, icon: const Icon(Icons.add, size: 18), label: Text(label));
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 10)),
+    icon: const Icon(Icons.add, size: 18),
+    label: Text(label),
+  );
 }
 
 class Note extends StatelessWidget {
@@ -251,7 +326,7 @@ class Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: Text(text, style: context.text.bodySmall?.copyWith(color: context.colors.faint)),
+    padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+    child: Text(text, style: context.text.bodySmall?.copyWith(color: context.colors.faint, fontSize: 13)),
   );
 }

@@ -11,6 +11,7 @@ import 'stakes.dart';
 const habitUnits = {'Days': 1, 'Weeks': 7, 'Months': 30};
 const timesOfDay = ['morning', 'afternoon', 'evening', ''];
 const lapseAfter = 3;
+const plantIds = ['oak', 'sunflower', 'mango', 'cactus', 'bonsai'];
 const maxSkips = 4;
 const milestones = [7, 21, 50, 100, 200, 365];
 const stakesFrom = 3;
@@ -286,6 +287,20 @@ HabitStats habitStats(Json habit, DateTime day) {
   );
 }
 
+enum DayMark { done, missed, rest }
+
+List<DayMark> habitMarks(Json habit, DateTime day) {
+  final today = _numberOf(_utc(day)), days = _History(habit, today);
+  return [
+    for (var d = days.start; d <= today; d++)
+      days.done(d)
+          ? DayMark.done
+          : d < today && days.needed(d)
+          ? DayMark.missed
+          : DayMark.rest,
+  ];
+}
+
 Stakes? undoStakes(Json habit, DateTime day, DateTime today) {
   (day, today) = (_utc(day), _utc(today));
   if (justNow((habit['marked_at'] as Map?)?[dateKey(day)])) return null;
@@ -470,6 +485,8 @@ class HabitsController {
     return clean.length == 7 ? [] : clean;
   }
 
+  static String _plant(String value) => plantIds.contains(value) ? value : '';
+
   static String _part(String value) => timesOfDay.contains(value) ? value : '';
 
   static String _time(String value) {
@@ -486,6 +503,7 @@ class HabitsController {
     String timeOfDay = '',
     String reminderTime = '',
     bool routine = false,
+    String plant = '',
   }) async => db.habits.save({
     'name': _name(name),
     'goal': goal.trim(),
@@ -499,6 +517,7 @@ class HabitsController {
     'streak': 0,
     'created_at': nowIso(),
     if (routine) 'routine': true,
+    if (_plant(plant).isNotEmpty) 'plant': _plant(plant),
   });
 
   Future<Json?> update(
@@ -511,6 +530,7 @@ class HabitsController {
     String? timeOfDay,
     String? reminderTime,
     bool? routine,
+    String? plant,
   }) async {
     final habit = get(id);
     if (habit == null) return null;
@@ -529,6 +549,7 @@ class HabitsController {
     if (timeOfDay != null) habit['time_of_day'] = _part(timeOfDay);
     if (reminderTime != null) habit['reminder_time'] = _time(reminderTime);
     if (routine != null) habit['routine'] = routine;
+    if (plant != null) habit['plant'] = _plant(plant);
     return _save(habit);
   }
 

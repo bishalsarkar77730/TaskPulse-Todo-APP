@@ -120,12 +120,12 @@ class SpendActivity : Activity() {
         showSaved()
         kind = saved?.kind ?: EXPENSE
         item = form.items.find { it.id == saved?.item && it.kind == kind }
-        category = choose(R.id.spend_categories, form.categories, saved?.category ?: form.category) {
+        category = choose(R.id.spend_categories, "category", form.categories, saved?.category ?: form.category) {
             category = it
             noteError(null)
             hint()
         }
-        account = choose(R.id.spend_accounts, form.accounts, saved?.account ?: form.account) {
+        account = choose(R.id.spend_accounts, "account", form.accounts, saved?.account ?: form.account) {
             account = it
             showCard()
         }
@@ -143,6 +143,7 @@ class SpendActivity : Activity() {
         })
         showKind(form)
         suggest(suggestion(form.items, payment.payee, known, month), form)
+        if (!SpendStore.pinTipShown()) Toast.makeText(this, "Tip: long-press an account or category to pin it first", Toast.LENGTH_LONG).show()
 
         findViewById<View>(R.id.spend_save).setOnClickListener { save(payment) }
         note.setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_DONE).also { if (it) save(payment) } }
@@ -186,14 +187,14 @@ class SpendActivity : Activity() {
         custom.setText(saved?.custom.orEmpty())
         rate.setText(saved?.rate.orEmpty())
         fee.setText(saved?.fee.orEmpty())
-        fill(R.id.spend_pay, listOf(false, true), { if (it) "Convert to EMI" else "Pay in full" }, emi) {
+        fill(R.id.spend_pay, listOf(false, true), { if (it) "Convert to EMI" else "Pay in full" }, emi, onChange = {
             emi = it
             showCard()
-        }
-        fill(R.id.spend_tenure, EMI_TENURES + 0, { if (it == 0) "Custom" else "$it months" }, tenure) {
+        })
+        fill(R.id.spend_tenure, EMI_TENURES + 0, { if (it == 0) "Custom" else "$it months" }, tenure, onChange = {
             tenure = it
             showCard()
-        }
+        })
         listOf(custom, rate, fee).forEach {
             it.addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(text: Editable) = emiLine()
@@ -229,25 +230,50 @@ class SpendActivity : Activity() {
         visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
-    private fun choose(id: Int, options: List<String>, chosen: String, onChange: (String) -> Unit): String {
+    private fun choose(id: Int, pin: String, options: List<String>, chosen: String, onChange: (String) -> Unit): String {
         val first = chosen.takeIf { it in options } ?: options.first()
-        fill(id, listOf(first) + (options - first), { it }, first, onChange)
+        fill(id, listOf(first) + (options - first), { it }, first, onChange, pin)
         return first
     }
 
-    private fun <T> fill(id: Int, options: List<T>, label: (T) -> String, chosen: T?, onChange: (T) -> Unit) {
+    private fun <T> fill(
+        id: Int,
+        given: List<T>,
+        label: (T) -> String,
+        chosen: T?,
+        onChange: (T) -> Unit,
+        pin: String? = null,
+        key: (T) -> String = { "$it" },
+    ) {
         val group = findViewById<RadioGroup>(id)
+        val pinned = pin?.let { SpendStore.pins(it) }.orEmpty()
+        val options = if (pin == null) given else pinnedFirst(given, pinned, key)
         group.setOnCheckedChangeListener(null)
         group.removeAllViews()
-        options.forEachIndexed { i, option ->
+        val ids = options.map { option ->
             val button = layoutInflater.inflate(R.layout.spend_choice, group, false) as RadioButton
-            button.id = i + 1
+            button.id = View.generateViewId()
+            button.isSaveEnabled = false
             button.text = label(option)
+            if (pin != null) {
+                val on = key(option) in pinned
+                button.setCompoundDrawablesRelativeWithIntrinsicBounds(if (on) R.drawable.spend_pin else 0, 0, 0, 0)
+                button.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
+                button.contentDescription = if (on) "${label(option)}, pinned" else null
+                button.setOnLongClickListener {
+                    val current = options.getOrNull(group.indexOfChild(group.findViewById(group.checkedRadioButtonId)))
+                    val now = SpendStore.pin(pin, key(option))
+                    fill(id, given, label, current ?: chosen, onChange, pin, key)
+                    Toast.makeText(this, if (now) "${label(option)} is pinned first" else "${label(option)} is unpinned", Toast.LENGTH_SHORT).show()
+                    true
+                }
+            }
             group.addView(button)
+            button.id
         }
         val at = options.indexOf(chosen)
-        if (at >= 0) group.check(at + 1) else group.clearCheck()
-        group.setOnCheckedChangeListener { _, checked -> options.getOrNull(checked - 1)?.let(onChange) }
+        if (at >= 0) group.check(ids[at]) else group.clearCheck()
+        group.setOnCheckedChangeListener { _, checked -> options.getOrNull(ids.indexOf(checked))?.let(onChange) }
     }
 
     private val names = mapOf(EXPENSE to "Expense", BILL to "Bill", EMI to "EMI", SAVING to "Saving", LENT to "Money lent")
@@ -269,11 +295,11 @@ class SpendActivity : Activity() {
 
     private fun showKind(form: SpendForm) {
         val kinds = names.keys.filter { kind -> kind == EXPENSE || kind == LENT || form.items.any { it.kind == kind } }
-        fill(R.id.spend_kinds, kinds, { names.getValue(it) }, kind) {
+        fill(R.id.spend_kinds, kinds, { names.getValue(it) }, kind, {
             kind = it
             item = null
             show(form)
-        }
+        }, "kind")
         show(form)
     }
 
@@ -294,11 +320,12 @@ class SpendActivity : Activity() {
         hint()
         showCard()
         if (plain) return
-        fill(R.id.spend_items, itemsFor(form.items, kind, month), { label(it, form.symbol) }, item) {
-            if (month in it.paid) return@fill separately(it, form)
-            item = it
-            planned(form)
-        }
+        fill(R.id.spend_items, itemsFor(form.items, kind, month), { label(it, form.symbol) }, item, {
+            if (month in it.paid) separately(it, form) else {
+                item = it
+                planned(form)
+            }
+        }, "item_$kind", { it.id })
         planned(form)
     }
 

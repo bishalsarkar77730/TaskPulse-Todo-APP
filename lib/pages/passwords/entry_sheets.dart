@@ -7,6 +7,7 @@ import '../../controllers/vault.dart';
 import '../../core/theme.dart';
 import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
+import '../settings/rows.dart';
 import 'lock_screen.dart';
 
 String clipboardNote(VaultController vault) =>
@@ -136,14 +137,14 @@ class _EntryDetailsState extends State<_EntryDetails> {
     final entry = widget.entry, vault = widget.vault;
     final url = '${entry['url']}', notes = '${entry['notes']}', website = websiteOf(url);
     Widget row(String label, Widget value, List<Widget> buttons) => Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: context.text.bodySmall?.copyWith(color: context.colors.muted)),
+                Text(label, style: context.text.labelMedium?.copyWith(color: context.colors.faint)),
                 const SizedBox(height: 2),
                 value,
               ],
@@ -155,14 +156,15 @@ class _EntryDetailsState extends State<_EntryDetails> {
     );
     Widget button(IconData icon, String tooltip, VoidCallback onPressed) => IconButton(
       tooltip: tooltip,
-      icon: Icon(icon, size: 20, color: context.colors.muted),
+      icon: Icon(icon, size: 20, color: context.colors.text2),
       onPressed: onPressed,
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RowGroup(
+        SettingsGroup(
+          inset: 14,
           children: [
             row('Username', Text('${entry['username']}', style: context.text.bodyLarge), [
               button(Icons.copy, 'Copy username', () => _copy(() => vault.copyUsername(_id), 'Username copied.')),

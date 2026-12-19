@@ -12,6 +12,7 @@ import 'common.dart';
 import 'emi_fields.dart';
 import 'form.dart';
 import 'loans_tab.dart';
+import 'money_ui.dart';
 
 const _icons = {
   'bank': Icons.account_balance_outlined,
@@ -48,20 +49,19 @@ class AccountsTab extends StatelessWidget {
             message: 'Add the bank accounts, cards and cash you spend from.',
           )
         else ...[
-          const SizedBox(height: 8),
-          TileGrid(
-            children: [
-              StatTile(label: 'In all accounts', value: money(total)),
-              StatTile(label: 'Liquid cash', value: money(liquid), hint: 'Bank and cash accounts'),
-            ],
+          MoneyHero(
+            label: 'In all accounts',
+            amount: money(total),
+            amountColor: total < 0 ? context.colors.negative : null,
+            caption: 'Liquid cash ${money(liquid)} · bank and cash accounts',
           ),
           if (cards.isNotEmpty) ...[
             const SectionTitle('Credit cards'),
             for (final card in cards)
               Padding(
                 key: ValueKey('card ${card['id']}'),
-                padding: const EdgeInsets.only(bottom: 10),
-                child: RowGroup(children: [_creditCard(context, card)]),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _creditCard(context, card),
               ),
           ],
           const SectionTitle('Accounts'),
@@ -84,7 +84,7 @@ class AccountsTab extends StatelessWidget {
   Widget _account(BuildContext context, Json wallet) {
     final kind = FinanceController.accountKind(wallet), balance = toDouble(wallet['balance']);
     return MoneyRow(
-      leading: Icon(_icons[kind], size: 22, color: context.colors.muted),
+      leading: RowGlyph(_icons[kind]!),
       title: '${wallet['id']}',
       details: accountKindLabels[kind]!,
       amount: kind == 'card' ? cardBalance(balance) : money(balance),
@@ -96,75 +96,196 @@ class AccountsTab extends StatelessWidget {
   Widget _creditCard(BuildContext context, Json card) {
     final name = '${card['id']}', usage = fin.cardUsage(card), c = context.colors;
     final (:used, :limit, :blocked, :available, :ratio, :state, :emis) = usage;
-    final bill = fin.nextBill(card), due = fin.nextDue(card);
-    final small = context.text.bodySmall?.copyWith(color: c.muted);
-    Widget line(String text, {TextStyle? style}) => Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(text, style: style ?? small),
-    );
+    final bill = fin.nextBill(card), due = fin.nextDue(card), balance = toDouble(card['balance']);
+    final small = context.text.bodySmall?.copyWith(color: c.text2, fontSize: 13);
     final dueSoon = due != null && due.days <= 3 && used > 0;
-    return MoneyRow(
-      leading: Icon(_icons['card'], size: 22, color: c.muted),
-      title: name,
-      details: limit > 0 ? '${money(used)} of ${money(limit)} used' : '${money(used)} used · no limit set',
-      amount: available == null ? null : 'Available ${money(available)}',
-      amountColor: state == 'ok' ? null : cardColor(context, state),
-      below: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final credit = used <= 0 && balance > 0;
+    Widget line(IconData icon, Widget text, {Color? color}) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (limit > 0) UsageBar(ratio, color: cardColor(context, state)),
-          if (used > 0) line('Minimum due ${money(FinanceController.minimumDue(used))} (estimate)'),
-          if (emis.isNotEmpty) ...[
-            line('EMI ${money(blocked)} blocked · ${emis.length} ${emis.length == 1 ? 'EMI' : 'EMIs'}'),
-            for (final emi in emis)
-              line(
-                [
-                  '${emi['where'] ?? ''}',
-                  if (FinanceController.isCardEmi(emi))
-                    cardEmiDetails(emi)
-                  else ...[
-                    '${money(emi['monthly_pay'])} a month',
-                    if (emi['month_rem'] != null)
-                      '${emi['month_rem']} ${emi['month_rem'] == 1 ? 'month' : 'months'} left',
-                  ],
-                ].join(' · '),
-                style: small?.copyWith(color: c.faint),
-              ),
-          ],
-          if (bill != null || due != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text.rich(
-                TextSpan(
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 16, color: color ?? c.faint),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: text),
+        ],
+      ),
+    );
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: state == 'ok' ? c.strokeStrong : cardColor(context, state).withValues(alpha: .45)),
+      ),
+      child: InkWell(
+        onTap: () => showAccountForm(context, fin, wallet: card),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 12, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
                   children: [
-                    if (bill != null) TextSpan(text: 'Bill on ${ordinal(toDouble(card['bill_day']).toInt())}'),
-                    if (bill != null && due != null) const TextSpan(text: ' · '),
-                    if (due != null)
-                      TextSpan(
-                        text: 'Due ${DateFormat('d MMM').format(due.date)} (${dayCount(due.days)})',
-                        style: dueSoon ? TextStyle(color: c.warning, fontWeight: FontWeight.w600) : null,
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: context.text.titleSmall?.copyWith(fontSize: 15.5),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (state != 'ok') ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Tag(
+                          state == 'over' ? 'Over limit' : 'Near limit',
+                          tone: state == 'over' ? Tone.negative : Tone.warning,
+                          icon: state == 'over' ? Icons.error_outline : Icons.warning_amber_rounded,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 10),
+                    Icon(Icons.credit_card, size: 22, color: c.text2),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: 8,
+                children: [
+                  Text(money(credit ? balance : used), style: heroNumber(context, size: 28)),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      credit ? 'in credit' : 'owed',
+                      style: context.text.bodyMedium?.copyWith(color: c.text2),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (limit > 0) ...[UsageBar(ratio, color: cardColor(context, state)), const SizedBox(height: 8)],
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 12,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          limit > 0 ? '${money(used)} of ${money(limit)} used' : '${money(used)} used · no limit set',
+                          style: small?.copyWith(fontFeatures: tabular),
+                        ),
+                        if (available != null)
+                          Text(
+                            'Available ${money(available)}',
+                            style: context.text.bodySmall?.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: tabular,
+                              color: state == 'ok' ? c.text : cardColor(context, state),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (bill != null || due != null || used > 0 || emis.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Divider(),
+                      const SizedBox(height: 2),
+                    ],
+                    if (bill != null || due != null)
+                      line(
+                        dueSoon ? Icons.schedule : Icons.event_outlined,
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              if (bill != null)
+                                TextSpan(text: 'Bill on ${ordinal(toDouble(card['bill_day']).toInt())}'),
+                              if (bill != null && due != null) const TextSpan(text: ' · '),
+                              if (due != null)
+                                TextSpan(
+                                  text: 'Due ${DateFormat('d MMM').format(due.date)} (${dayCount(due.days)})',
+                                  style: dueSoon ? TextStyle(color: c.warning, fontWeight: FontWeight.w600) : null,
+                                ),
+                            ],
+                          ),
+                          style: small,
+                        ),
+                        color: dueSoon ? c.warning : null,
+                      ),
+                    if (used > 0)
+                      line(
+                        Icons.payments_outlined,
+                        Text('Minimum due ${money(FinanceController.minimumDue(used))} (estimate)', style: small),
+                      ),
+                    if (emis.isNotEmpty)
+                      line(
+                        Icons.event_repeat_outlined,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'EMI ${money(blocked)} blocked · ${emis.length} ${emis.length == 1 ? 'EMI' : 'EMIs'}',
+                              style: small,
+                            ),
+                            for (final emi in emis)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  [
+                                    '${emi['where'] ?? ''}',
+                                    if (FinanceController.isCardEmi(emi))
+                                      cardEmiDetails(emi)
+                                    else ...[
+                                      '${money(emi['monthly_pay'])} a month',
+                                      if (emi['month_rem'] != null)
+                                        '${emi['month_rem']} ${emi['month_rem'] == 1 ? 'month' : 'months'} left',
+                                    ],
+                                  ].join(' · '),
+                                  style: small?.copyWith(color: c.faint),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
-                style: small,
               ),
-            ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => payCardBill(context, fin, card, month), child: const Text('Pay bill')),
-        TextButton(
-          onPressed: () => showLoanForm(context, fin, source: name),
-          child: const Text('Add EMI'),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () => showLoanForm(context, fin, source: name),
+                    child: const Text('Add EMI'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => payCardBill(context, fin, card, month),
+                    icon: const Icon(Icons.north_east, size: 16),
+                    label: const Text('Pay bill'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ],
-      onTap: () => showAccountForm(context, fin, wallet: card),
+      ),
     );
   }
 
   Widget _transfer(BuildContext context, Json transfer, Map<String, Json> statuses) {
     final id = '${transfer['id']}', note = '${transfer['note'] ?? ''}';
     return MoneyRow(
+      leading: RowGlyph(transfer['kind'] == cardPayment ? Icons.credit_score_outlined : Icons.sync_alt),
       title: '${transfer['from_acc']} to ${transfer['to_acc']}',
       details: [
         switch (transfer['kind']) {
@@ -207,7 +328,7 @@ class AccountsTab extends StatelessWidget {
 Color cardColor(BuildContext context, String state) => switch (state) {
   'over' => context.colors.negative,
   'warning' => context.colors.warning,
-  _ => context.colors.accent,
+  _ => context.colors.text2,
 };
 
 String dayCount(int days) => switch (days) {

@@ -10,6 +10,7 @@ import '../../widgets/widgets.dart';
 import 'budget_tab.dart';
 import 'charts.dart';
 import 'common.dart';
+import 'money_ui.dart';
 import 'summary_page.dart';
 
 class OverviewTab extends StatelessWidget {
@@ -36,44 +37,68 @@ class OverviewTab extends StatelessWidget {
     final worth = fin.db.cached('net worth', fin.netWorthTrend);
     final insights = month == fin.currentMonth ? fin.db.cached('insights', fin.spendingInsights) : const <String>[];
 
+    final tone = salary <= 0
+        ? Tone.neutral
+        : used > 100
+        ? Tone.negative
+        : used > 85
+        ? Tone.warning
+        : Tone.neutral;
+    final toneColor = switch (tone) {
+      Tone.negative => c.negative,
+      Tone.warning => c.warning,
+      _ => null,
+    };
+
     return PageBody(
       key: const PageStorageKey('overview'),
       children: [
-        const SizedBox(height: 8),
-        TileGrid(
-          children: [
-            StatTile(
-              label: 'Spent',
-              value: money(spent),
-              hint: o['saved'] > 0 ? '${money(o['saved'])} saved besides' : null,
-            ),
-            StatTile(
-              label: 'Budget left',
-              value: salary > 0 ? money(salary - spent) : '–',
-              hint: salary > 0 ? '${used.round()}% of ${money(salary)} used' : 'Set your salary under Budget',
-              color: used > 100
-                  ? c.negative
-                  : used > 85
-                  ? c.warning
-                  : null,
-            ),
-            StatTile(label: 'Liquid cash', value: money(o['liquid']), hint: 'Bank and cash accounts'),
-            StatTile(
-              label: 'Extras',
-              value: money(o['extras']),
-              hint: extras == 0 ? 'Nothing unplanned' : '$extras unplanned',
-            ),
-          ],
+        MoneyHero(
+          label: 'Spent in ${monthLabel(month).split(' ').first}',
+          amount: money(spent),
+          badge: salary > 0
+              ? Tag(
+                  '${used.round()}% of budget',
+                  tone: tone,
+                  icon: switch (tone) {
+                    Tone.negative => Icons.error_outline,
+                    Tone.warning => Icons.warning_amber_rounded,
+                    _ => null,
+                  },
+                )
+              : null,
+          caption: salary <= 0
+              ? 'Set your salary under Budget'
+              : spent > salary
+              ? '${money(spent - salary)} over the ${money(salary)} budget'
+              : '${money(salary - spent)} left of ${money(salary)}',
+          captionColor: tone == Tone.negative ? c.negative : null,
+          progress: salary > 0 ? used / 100 : null,
+          progressColor: toneColor ?? c.text2,
+          footer: o['saved'] > 0
+              ? Text(
+                  '${money(o['saved'])} saved besides',
+                  style: context.text.bodySmall?.copyWith(color: c.faint, fontSize: 13),
+                )
+              : null,
         ),
+        FigureStrip([
+          (label: 'Liquid cash', value: money(o['liquid']), hint: 'Bank and cash', color: null),
+          (
+            label: 'Extras',
+            value: money(o['extras']),
+            hint: extras == 0 ? 'Nothing unplanned' : '$extras unplanned',
+            color: null,
+          ),
+          if (salary > 0)
+            (label: 'Budget left', value: money(salary - spent), hint: '${used.round()}% used', color: toneColor),
+        ]),
         if (insights.isNotEmpty) ...[
           const SectionTitle('Insights'),
           RowGroup(
             children: [
               for (final insight in insights)
-                MoneyRow(
-                  leading: Icon(Icons.lightbulb_outline, size: 20, color: c.muted),
-                  title: insight,
-                ),
+                MoneyRow(leading: const RowGlyph(Icons.lightbulb_outline), title: insight),
             ],
           ),
         ],
@@ -142,6 +167,10 @@ class OverviewTab extends StatelessWidget {
           'Net worth',
           action: TextButton.icon(
             onPressed: () => openMonthSummary(context, fin),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
             icon: const Icon(Icons.summarize_outlined, size: 18),
             label: const Text('Monthly summary'),
           ),
@@ -153,9 +182,10 @@ class OverviewTab extends StatelessWidget {
 
   Widget _netWorth(BuildContext context, ({double value, double? change, List<(String, double)> months}) worth) {
     final c = context.colors, change = worth.change;
+    final tone = change == null || change == 0 ? Tone.neutral : (change > 0 ? Tone.positive : Tone.negative);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -163,19 +193,26 @@ class OverviewTab extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 money(worth.value),
-                style: context.text.titleLarge?.copyWith(color: worth.value < 0 ? c.negative : null),
+                style: heroNumber(context, size: 28, color: worth.value < 0 ? c.negative : null),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              change == null
-                  ? 'Accounts, minus loans left, plus money lent out'
-                  : '${change >= 0 ? '+' : ''}${money(change)} since last month',
-              style: context.text.bodySmall?.copyWith(
-                color: change == null || change == 0 ? c.muted : (change > 0 ? c.positive : c.negative),
+            const SizedBox(height: 8),
+            if (change == null)
+              Text(
+                'Accounts, minus loans left, plus money lent out',
+                style: context.text.bodySmall?.copyWith(color: c.text2, fontSize: 13),
+              )
+            else
+              Tag(
+                '${change >= 0 ? '+' : ''}${money(change)} since last month',
+                tone: tone,
+                icon: switch (tone) {
+                  Tone.positive => Icons.north_east,
+                  Tone.negative => Icons.south_east,
+                  _ => Icons.east,
+                },
               ),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             if (worth.months.length < 2)
               Text(
                 'Your trend starts this month and fills in month by month.',
@@ -194,8 +231,13 @@ class OverviewTab extends StatelessWidget {
   Widget _limit(BuildContext context, Json limit) {
     final over = limit['state'] == 'over', color = limitColor(context, limit['state']);
     return MoneyRow(
+      leading: RowGlyph(categoryIcon('${limit['category']}')),
       title: limit['category'],
-      tag: Tag(over ? 'Over' : 'Near limit', tone: over ? Tone.negative : Tone.warning),
+      tag: Tag(
+        over ? 'Over' : 'Near limit',
+        tone: over ? Tone.negative : Tone.warning,
+        icon: over ? Icons.error_outline : Icons.warning_amber_rounded,
+      ),
       details: '${money(limit['spent'])} of ${money(limit['limit'])}',
       amount: limitLeft(limit),
       amountColor: color,

@@ -21,6 +21,7 @@ class AppDatabase extends ChangeNotifier {
 
   late final tasks = TaskRepository(this);
   late final notes = Repository(this, 'notes', trashType: 'note', label: (r) => _first([r['title'], 'Untitled note']));
+  late final inkPages = Repository(this, 'ink_pages');
   late final reminders = Repository(
     this,
     'reminders',
@@ -68,6 +69,7 @@ class AppDatabase extends ChangeNotifier {
   late final List<Repository> repositories = [
     tasks,
     notes,
+    inkPages,
     passwords,
     reminders,
     spends,

@@ -260,3 +260,14 @@ fun paymentOf(value: Any?): Payment = value.map().let {
 }
 
 fun Payment.toMap() = mapOf("id" to id, "user" to user, "at" to at, "amount" to amount, "payee" to payee, "by" to by, "done" to done)
+
+const val PINS_MOST = 12
+
+fun <T> pinnedFirst(options: List<T>, pinned: List<String>, key: (T) -> String): List<T> {
+    val byKey = options.associateBy(key)
+    val front = pinned.mapNotNull { byKey[it] }.distinct()
+    return front + options.filter { it !in front }
+}
+
+fun togglePin(pinned: List<String>, key: String): List<String> =
+    if (key in pinned) pinned - key else (pinned + key).takeLast(PINS_MOST)

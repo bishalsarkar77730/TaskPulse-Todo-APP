@@ -10,6 +10,7 @@ import '../widgets/widgets.dart';
 import 'money/expense_sheet.dart';
 import 'money/money_page.dart';
 import 'notes/note_editor.dart';
+import 'notes/notes_page.dart' show openScratchpad;
 import 'today/add_task_sheet.dart';
 import 'work_mode/work_mode_page.dart';
 
@@ -48,6 +49,8 @@ class LaunchActions {
         await showExpenseSheet(context, fin, month: fin.currentMonth);
       case 'add_note':
         await push(NoteEditor(NotesController.draft()));
+      case 'scratchpad':
+        await openScratchpad(context);
       case 'money':
         await push(const MoneyPage());
       case 'money_expenses':

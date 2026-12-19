@@ -64,25 +64,37 @@ class TrashPage extends StatelessWidget {
     }
   }
 
+  static IconData _icon(Object? type) => switch (type) {
+    'task' => Icons.check_circle_outline,
+    'note' => Icons.description_outlined,
+    'goal' => Icons.flag_outlined,
+    'habit' => Icons.repeat,
+    'reminder' => Icons.notifications_none,
+    'password' => Icons.key_outlined,
+    'spend' => Icons.receipt_long_outlined,
+    _ => Icons.inventory_2_outlined,
+  };
+
   @override
   Widget build(BuildContext context) {
     final db = context.watch<AppDatabase>(), c = context.colors;
     final items = db.userId == null ? const <Json>[] : db.cached('trash', db.trash.all);
+    final bar = GlassAppBar(
+      title: const Text('Recently deleted'),
+      actions: [
+        if (items.isNotEmpty)
+          IconButton(
+            tooltip: 'Delete all',
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: () => _empty(context, db),
+          ),
+      ],
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Recently deleted'),
-        actions: [
-          if (items.isNotEmpty)
-            IconButton(
-              tooltip: 'Delete all',
-              icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: () => _empty(context, db),
-            ),
-        ],
-      ),
       body: items.isEmpty
-          ? const PageBody(
-              children: [
+          ? PageBody(
+              bar: bar,
+              children: const [
                 EmptyState(
                   icon: Icons.delete_outline,
                   title: 'Nothing here',
@@ -91,44 +103,39 @@ class TrashPage extends StatelessWidget {
                 ),
               ],
             )
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 32),
-                  itemCount: items.length + 1,
-                  separatorBuilder: (_, i) => i == 0 ? const SizedBox() : const Divider(indent: 16, endIndent: 16),
-                  itemBuilder: (_, i) {
-                    if (i == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                        child: Text(
-                          'Items are removed for good after ${TrashRepository.retentionDays} days.',
-                          style: TextStyle(color: c.muted),
-                        ),
-                      );
-                    }
-                    final item = items[i - 1];
+          : PageBody(
+              bar: bar,
+              padding: const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 40),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                  child: Text(
+                    'Items are removed for good after ${TrashRepository.retentionDays} days.',
+                    style: context.text.bodyMedium?.copyWith(color: c.text2),
+                  ),
+                ),
+                LazyRows(
+                  count: items.length,
+                  row: (_, i) {
+                    final item = items[i];
                     final when = DateTime.tryParse('${item['deleted_at']}');
                     return ListTile(
                       key: ValueKey(item['id']),
                       contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                      leading: Icon(_icon(item['type'])),
                       title: Text('${item['label']}', maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        [_kinds[item['type']] ?? 'Item', if (when != null) timeAgo(when)].join(' · '),
-                        style: TextStyle(color: c.muted),
-                      ),
+                      subtitle: Text([_kinds[item['type']] ?? 'Item', if (when != null) timeAgo(when)].join(' · ')),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
                             tooltip: 'Restore',
-                            icon: const Icon(Icons.restore),
+                            icon: Icon(Icons.restore, color: c.text2),
                             onPressed: () => _restore(context, db, item),
                           ),
                           IconButton(
                             tooltip: 'Delete forever',
-                            icon: const Icon(Icons.delete_outline),
+                            icon: Icon(Icons.delete_outline, color: c.negative),
                             onPressed: () => _delete(context, db, item),
                           ),
                         ],
@@ -136,7 +143,7 @@ class TrashPage extends StatelessWidget {
                     );
                   },
                 ),
-              ),
+              ],
             ),
     );
   }

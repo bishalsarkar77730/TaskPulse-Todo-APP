@@ -8,6 +8,7 @@ import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'form.dart';
+import 'money_ui.dart';
 import 'note_spending_page.dart';
 import 'sms_debits.dart';
 
@@ -21,21 +22,44 @@ class BudgetTab extends StatelessWidget {
     final plan = fin.plan(month), salary = plan['salary'] as double;
     final overview = fin.overview(month), spent = overview['categories'] as Map<String, double>;
     final limits = {for (final entry in overview['limits'] as List<Json>) entry['category']: entry};
+    final c = context.colors, remaining = plan['remaining'] as double;
+    final parts = <SplitPart>[
+      (label: 'Fixed bills due', amount: plan['fixed'] as double, color: c.chart[0]),
+      (label: 'Savings and SIPs', amount: plan['savings'] as double, color: c.chart[2]),
+      (label: 'EMIs', amount: plan['emis'] as double, color: c.chart[1]),
+      if (plan['extras'] > 0) (label: 'Extras spent', amount: plan['extras'] as double, color: c.chart[3]),
+    ];
     return PageBody(
       key: const PageStorageKey('budget'),
       children: [
-        const SectionTitle('Salary'),
-        RowGroup(
-          children: [
-            MoneyRow(
-              title: salary > 0 ? 'Monthly salary' : 'Set your monthly salary',
-              details: salary > 0
-                  ? 'Arrives on day ${fin.salaryDate}'
-                  : 'For your budget, the 50/30/20 split and this month\'s plan',
-              amount: salary > 0 ? money(salary) : null,
-              onTap: () => showSalaryForm(context, fin),
-            ),
-          ],
+        MoneyHero(
+          label: salary > 0 ? 'Monthly salary' : 'Set your monthly salary',
+          amount: salary > 0 ? money(salary) : money(0),
+          amountColor: salary > 0 ? null : c.faint,
+          caption: salary > 0
+              ? 'Arrives on day ${fin.salaryDate}'
+              : 'For your budget, the 50/30/20 split and this month\'s plan',
+          trailing: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Icon(Icons.edit_outlined, size: 18, color: c.text2),
+          ),
+          onTap: () => showSalaryForm(context, fin),
+        ),
+        SectionTitle('Plan for ${monthLabel(month)}'),
+        PlainCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SplitBar(parts, capacity: salary > 0 ? salary : null),
+              const SizedBox(height: 8),
+              for (final part in parts) LegendRow(color: part.color, label: part.label, amount: money(part.amount)),
+              const SizedBox(height: 6),
+              const Divider(),
+              const SizedBox(height: 4),
+              LegendRow(color: null, label: 'Planned in total', amount: money(plan['core']), strong: true),
+              if (salary > 0) Padding(padding: const EdgeInsets.only(top: 6), child: _LeftRow(remaining)),
+            ],
+          ),
         ),
         if (NoteSpendingRow.isShown(context) || ReadSmsRow.isShown(context)) ...[
           const SectionTitle('Payments'),
@@ -46,22 +70,6 @@ class BudgetTab extends StatelessWidget {
             ],
           ),
         ],
-        SectionTitle('Plan for ${monthLabel(month)}'),
-        RowGroup(
-          children: [
-            MoneyRow(title: 'Fixed bills due', amount: money(plan['fixed'])),
-            MoneyRow(title: 'Savings and SIPs', amount: money(plan['savings'])),
-            MoneyRow(title: 'EMIs', amount: money(plan['emis'])),
-            MoneyRow(title: 'Planned in total', amount: money(plan['core'])),
-            if (salary > 0)
-              MoneyRow(
-                title: 'Left after the plan',
-                amount: money(plan['remaining']),
-                amountColor: plan['remaining'] < 0 ? context.colors.negative : context.colors.positive,
-              ),
-            if (plan['extras'] > 0) MoneyRow(title: 'Extras spent', amount: money(plan['extras'])),
-          ],
-        ),
         const SectionTitle('Category limits'),
         RowGroup(
           children: [
@@ -76,6 +84,11 @@ class BudgetTab extends StatelessWidget {
               value: fin.moneyReminders,
               onChanged: fin.setMoneyReminders,
             ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        RowGroup(
+          children: [
             for (final category in allCategories)
               if (category != savingCategory) _limit(context, category, spent[category] ?? 0, limits[category]),
           ],
@@ -85,16 +98,62 @@ class BudgetTab extends StatelessWidget {
   }
 
   Widget _limit(BuildContext context, String category, double spent, Json? limit) {
-    final color = limitColor(context, limit?['state']);
+    final color = limitColor(context, limit?['state']), state = limit?['state'];
     return MoneyRow(
+      leading: RowGlyph(categoryIcon(category)),
       title: category,
+      tag: state == 'over' || state == 'warning'
+          ? Icon(
+              state == 'over' ? Icons.error_outline : Icons.warning_amber_rounded,
+              size: 16,
+              color: color,
+              semanticLabel: state == 'over' ? 'Over its limit' : 'Close to its limit',
+            )
+          : null,
       details: limit == null
           ? (spent > 0 ? '${money(spent)} spent' : '')
           : '${money(spent)} of ${money(limit['limit'])}',
       amount: limit == null ? 'No limit' : limitLeft(limit),
-      amountColor: limit == null ? context.colors.faint : color,
+      amountColor: limit == null ? null : color,
+      quietAmount: limit == null,
       below: limit == null ? null : UsageBar(limit['ratio'], color: color),
       onTap: () => showLimitForm(context, fin, category, limit?['limit']),
+    );
+  }
+}
+
+class _LeftRow extends StatelessWidget {
+  const _LeftRow(this.remaining);
+  final double remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, color = remaining < 0 ? c.negative : c.positive;
+    final label = Text('Left after the plan', style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600));
+    final value = Text(
+      money(remaining),
+      style: context.text.titleMedium?.copyWith(color: color, fontFeatures: tabular),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 18,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Icon(remaining < 0 ? Icons.south_east : Icons.north_east, size: 14, color: color),
+          ),
+        ),
+        if (largeText(context))
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [label, value]),
+          )
+        else ...[
+          Expanded(child: label),
+          const SizedBox(width: 12),
+          value,
+        ],
+      ],
     );
   }
 }

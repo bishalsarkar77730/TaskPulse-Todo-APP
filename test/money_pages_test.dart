@@ -478,6 +478,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Top categories'), findsOneWidget);
     expect(find.text('Netflix'), findsNothing);
+    await tester.dragUntilVisible(find.text('Laptop'), find.byType(CustomScrollView).last, const Offset(0, -200));
     expect(find.text('Laptop'), findsOneWidget);
     expect(db.setting('finance_summary_seen'), null);
   });

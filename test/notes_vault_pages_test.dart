@@ -49,6 +49,12 @@ extension on WidgetTester {
     await pump();
   }
 
+  Future<void> newNote() async {
+    await tap(find.byTooltip('New'));
+    await pumpAndSettle();
+    await tap(find.text('Note'));
+  }
+
   Future<void> autosave() async {
     await pump(const Duration(seconds: 1));
     await settle();
@@ -82,14 +88,14 @@ void main() {
       final db = await tester.real(signedInPhone);
       await _open(tester, db, const NotesPage());
       expect(find.text('No notes yet'), findsOneWidget);
-      await tester.tap(find.byTooltip('New note'));
+      await tester.newNote();
       await tester.pumpAndSettle();
       expect(find.text('New note'), findsOneWidget);
       await tester.pageBack();
       await tester.settle();
       expect(db.notes.all(), isEmpty);
 
-      await tester.tap(find.byTooltip('New note'));
+      await tester.newNote();
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Trip');
       await tester.pump();
@@ -226,7 +232,7 @@ void main() {
       await tester.settle();
       expect(db.notes.get('a')!['content'], contains('one more'));
       expect(tester.body.document.toPlainText(), 'two\n');
-      await tester.tap(find.byTooltip('New note'));
+      await tester.newNote();
       await tester.pumpAndSettle();
       await tester.type('third');
       await tester.autosave();

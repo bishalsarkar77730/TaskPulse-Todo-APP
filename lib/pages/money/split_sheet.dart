@@ -13,13 +13,11 @@ class SplitBillButton extends StatelessWidget {
   final String month;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.centerEnd,
-    child: TextButton.icon(
-      onPressed: () => showSplitSheet(context, fin, month: month),
-      icon: const Icon(Icons.call_split, size: 18),
-      label: const Text('Split a bill'),
-    ),
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: () => showSplitSheet(context, fin, month: month),
+    style: TextButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 10)),
+    icon: const Icon(Icons.call_split, size: 18),
+    label: const Text('Split a bill'),
   );
 }
 

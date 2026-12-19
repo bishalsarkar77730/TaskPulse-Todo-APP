@@ -3,12 +3,19 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/cache.dart';
+import '../../controllers/garden/garden.dart';
+import '../../controllers/garden/rings.dart';
+import '../../controllers/garden/story.dart';
 import '../../controllers/habits.dart';
+import '../../controllers/plant.dart';
 import '../../controllers/reminders.dart';
 import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
+import '../../widgets/living.dart';
 import '../../widgets/widgets.dart';
+import '../garden/rings.dart';
+import '../goals/progress_ring.dart';
 import 'habit_actions.dart';
 import 'habits_page.dart';
 import 'heatmap.dart';
@@ -23,7 +30,7 @@ class HabitDetailPage extends StatelessWidget {
     final habit = db.cached(('habit', id), () => habits.get(id));
     if (habit == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: const GlassAppBar(large: false),
         body: const EmptyState(icon: Icons.repeat, title: 'Habit deleted', message: 'It is no longer in your list.'),
       );
     }
@@ -35,30 +42,31 @@ class HabitDetailPage extends StatelessWidget {
     final part = timeOfDayNames[habit['time_of_day'] ?? ''] ?? '';
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Habit'),
-        actions: [
-          IconButton(
-            tooltip: 'Edit habit',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => showHabitForm(context, habit),
-          ),
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'More',
-            onSelected: (action) => action(),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: () => deleteHabit(context, habits, habit, () => Navigator.pop(context)),
-                child: const Text('Delete'),
-              ),
-            ],
-          ),
-        ],
-      ),
       body: PageBody(
+        bar: GlassAppBar(
+          large: false,
+          title: const Text('Habit'),
+          actions: [
+            IconButton(
+              tooltip: 'Edit habit',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => showHabitForm(context, habit),
+            ),
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'More',
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: () => deleteHabit(context, habits, habit, () => Navigator.pop(context)),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          ],
+        ),
         children: [
-          Text('${habit['name'] ?? ''}', style: context.text.headlineSmall),
-          const SizedBox(height: 4),
+          Text('${habit['name'] ?? ''}', style: context.text.headlineMedium),
+          const SizedBox(height: 6),
           Text(
             [
               daysText(habit),
@@ -67,33 +75,49 @@ class HabitDetailPage extends StatelessWidget {
             ].join(', '),
             style: muted,
           ),
-          if (goal.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text('Why it matters', style: context.text.bodySmall?.copyWith(color: c.muted)),
-            Text(goal, style: context.text.bodyLarge),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: Space.xl),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-              child: HabitToday(
-                habits,
-                habit,
-                title: stats.statusLabel,
-                onToggle: () => toggleHabit(context, habits, habit),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
+                  child: LivingHero(
+                    plant: habitPlant(habit, habits.today),
+                    voice: habitVoice(habit, habits.now(), name: db.auth.name),
+                    why: goal.trim(),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+                  child: HabitToday(
+                    habits,
+                    habit,
+                    title: stats.statusLabel,
+                    onToggle: () => toggleHabit(context, habits, habit),
+                  ),
+                ),
+                if (stats.openToday || stats.skippedToday) ...[
+                  const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: stats.openToday
+                          ? TextButton(
+                              onPressed: () => skipHabit(context, habits, habit),
+                              child: const Text('Skip today'),
+                            )
+                          : TextButton(onPressed: () => habits.undoSkip(id), child: const Text('Undo skip')),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          if (stats.openToday)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(onPressed: () => skipHabit(context, habits, habit), child: const Text('Skip today')),
-            )
-          else if (stats.skippedToday)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(onPressed: () => habits.undoSkip(id), child: const Text('Undo skip')),
-            ),
+          if (habitOnThisDay(habit, habits.today) case final memory?) OnThisDayCard(memory),
+          const SizedBox(height: Space.md),
+          _Numbers(stats),
           const SectionTitle('Recent days'),
           _RecentDays(habits, habit),
           Padding(
@@ -103,16 +127,16 @@ class HabitDetailPage extends StatelessWidget {
           const SectionTitle('Progress'),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
+                spacing: 10,
                 children: [
                   Text(
                     '${stats.total} of ${countDays(stats.targetDays)} done, ${percent(stats.progress)}',
                     style: context.text.titleSmall,
                   ),
-                  LinearProgressIndicator(value: stats.progress, color: stats.progress >= 1 ? c.positive : null),
+                  ProgressLine(value: stats.progress, color: stats.progress >= 1 ? c.positive : null),
                   Text(
                     'Day ${stats.dayNumber}, for $duration $unit'
                     '${start == null ? '' : ', started ${DateFormat('d MMM yyyy').format(start)}'}',
@@ -122,24 +146,78 @@ class HabitDetailPage extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          TileGrid(
-            minWidth: 140,
-            children: [
-              StatTile(label: 'Current streak', value: countDays(stats.currentStreak)),
-              StatTile(label: 'Best streak', value: countDays(stats.bestStreak)),
-              StatTile(label: 'Since the start', value: percent(stats.completionRate)),
-              StatTile(label: 'Last 30 days', value: percent(stats.rate30)),
-            ],
-          ),
+          StoryTimeline(habitStory(habit, habits.today), today: habits.today),
+          if (habitRings(habit, habits.today) case final rings when rings.isNotEmpty) ...[
+            const SectionTitle('Growth rings'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Center(child: GrowthRings(rings)),
+              ),
+            ),
+          ],
           const SectionTitle('History'),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
               child: Heatmap(counts: db.cached(('habit activity', id), () => habits.activity(habitId: id))),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Numbers extends StatelessWidget {
+  const _Numbers(this.stats);
+  final HabitStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = context.text.labelMedium?.copyWith(color: c.faint);
+    final value = context.text.headlineSmall?.copyWith(fontSize: 24, letterSpacing: -0.6);
+    Widget cell(String title, String text, {bool key = false}) => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(title, style: label),
+          Text(text, style: key ? value?.copyWith(color: c.accentText) : value),
+        ],
+      ),
+    );
+    final cells = [
+      cell('Current streak', countDays(stats.currentStreak), key: stats.currentStreak > 0),
+      cell('Best streak', countDays(stats.bestStreak)),
+      cell('Since the start', percent(stats.completionRate)),
+      cell('Last 30 days', percent(stats.rate30)),
+    ];
+    return Card(
+      child: LayoutBuilder(
+        builder: (context, size) {
+          final columns = size.maxWidth >= 560 ? 4 : 2;
+          return Column(
+            children: [
+              for (var i = 0; i < cells.length; i += columns) ...[
+                if (i > 0) const Divider(),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var j = i; j < i + columns; j++) ...[
+                        if (j > i) const VerticalDivider(width: 1),
+                        Expanded(child: cells[j]),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -186,7 +264,7 @@ class _RecentDays extends StatelessWidget {
       excludeSemantics: true,
       onTap: toggle,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         onTap: toggle,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
@@ -199,20 +277,24 @@ class _RecentDays extends StatelessWidget {
                   '${DateFormat('EEE').format(day)}\n${day.day}',
                   textAlign: TextAlign.center,
                   textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4),
-                  style: context.text.bodySmall?.copyWith(color: today ? c.accent : c.muted),
+                  style: context.text.bodySmall?.copyWith(color: today ? c.accentText : c.muted),
                 ),
               ),
               Container(
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: done
                       ? c.accent
                       : planned
-                      ? c.surface
+                      ? c.glass2
                       : c.raised,
-                  borderRadius: BorderRadius.circular(8),
-                  border: done || planned ? Border.all(color: done || today ? c.accent : c.lineStrong) : null,
+                  borderRadius: BorderRadius.circular(11),
+                  border: done
+                      ? null
+                      : planned || today
+                      ? Border.all(color: today ? c.accent : c.lineStrong, width: today ? 1.5 : 1)
+                      : null,
                 ),
                 child: done
                     ? Icon(Icons.check, size: 20, color: c.onAccent)

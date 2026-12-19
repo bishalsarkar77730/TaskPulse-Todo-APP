@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../controllers/goals.dart';
 import '../../core/format.dart';
 import '../../models/merge.dart';
+import '../../widgets/living.dart';
 import '../../widgets/moments.dart';
 import '../../widgets/widgets.dart';
 
@@ -48,6 +49,8 @@ Future<void> showProgress(BuildContext context, GoalsController goals, Json befo
     text: text,
     why: goalWhy(goal),
   );
+  final now = goals.get('${goal['id']}');
+  if (now != null && letterWaiting(now) && context.mounted) await revealLetter(context, goals, now);
 }
 
 Future<void> deleteGoal(BuildContext context, GoalsController goals, Json goal, VoidCallback gone) async {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
@@ -9,6 +10,7 @@ import '../../widgets/widgets.dart';
 import 'common.dart';
 import 'expense_sheet.dart';
 import 'form.dart';
+import 'money_ui.dart';
 import 'sms_debits.dart';
 import 'split_sheet.dart';
 
@@ -60,13 +62,9 @@ class _ExpensesTabState extends State<ExpensesTab> {
       key: const PageStorageKey('expenses'),
       children: [
         SmsDebitsSection(widget.fin),
-        SplitBillButton(widget.fin, widget.month),
         _header(context, days.values.expand((d) => d)),
         for (final MapEntry(key: day, value: rows) in days.entries) ...[
-          MoneySection(switch (DateTime.tryParse(day)) {
-            final date? => friendlyDate(date, now: widget.fin.clock()),
-            null => 'No date',
-          }, total: money(_total(rows))),
+          _DayHeader(day, money(_total(rows)), now: widget.fin.clock()),
           LazyRows(
             count: rows.length,
             keyOf: (i) => ValueKey('${rows[i]['id']}'),
@@ -83,6 +81,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
         icon: Icons.receipt_long_outlined,
         title: 'No expenses in ${monthLabel(widget.month)}',
         message: 'What you spend is listed here, day by day.',
+        action: SplitBillButton(widget.fin, widget.month),
       );
     }
     final present = {for (final s in _rows) _categoryOf(s), ?_category};
@@ -90,7 +89,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),
@@ -107,9 +106,10 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
           child: Row(
             spacing: 8,
             children: [
@@ -124,10 +124,20 @@ class _ExpensesTabState extends State<ExpensesTab> {
             ],
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          count == 0 ? 'Nothing matches.' : '$count ${count == 1 ? 'expense' : 'expenses'}, ${money(_total(shown))}',
-          style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+        const SizedBox(height: 6),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(
+              count == 0
+                  ? 'Nothing matches.'
+                  : '$count ${count == 1 ? 'expense' : 'expenses'}, ${money(_total(shown))}',
+              style: context.text.bodyMedium?.copyWith(color: context.colors.text2, fontFeatures: tabular),
+            ),
+            SplitBillButton(widget.fin, widget.month),
+          ],
         ),
       ],
     );
@@ -144,7 +154,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
           alignment: Alignment.centerRight,
           child: Padding(
             padding: const EdgeInsets.only(right: 20),
-            child: Icon(Icons.delete_outline, color: context.colors.surface),
+            child: Icon(Icons.delete_outline, color: context.colors.onAccent),
           ),
         ),
       ),
@@ -155,10 +165,51 @@ class _ExpensesTabState extends State<ExpensesTab> {
       },
       onDismissed: (_) => deleteExpense(this.context, fin, spend),
       child: MoneyRow(
+        leading: RowGlyph(categoryIcon(_categoryOf(spend))),
         title: '${spend['where'] ?? ''}',
         details: [_categoryOf(spend), if (source.isNotEmpty && source != noAccount) source].join(' · '),
         amount: money(spend['amount']),
         onTap: () => showExpenseSheet(this.context, fin, spend: spend),
+      ),
+    );
+  }
+}
+
+class _DayHeader extends StatelessWidget {
+  const _DayHeader(this.day, this.total, {required this.now});
+  final String day, total;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, date = DateTime.tryParse(day);
+    final name = date == null ? 'No date' : friendlyDate(date, now: now);
+    final relative = date != null && const ['Today', 'Yesterday', 'Tomorrow'].contains(name);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                Semantics(header: true, child: Text(name, style: context.text.titleSmall?.copyWith(fontSize: 15))),
+                if (relative)
+                  Text(
+                    DateFormat('EEE d MMM').format(date),
+                    style: context.text.bodySmall?.copyWith(color: c.faint, fontSize: 13),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            total,
+            style: context.text.titleSmall?.copyWith(color: c.text2, fontFeatures: tabular),
+          ),
+        ],
       ),
     );
   }

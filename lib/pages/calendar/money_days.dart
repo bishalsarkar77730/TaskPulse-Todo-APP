@@ -5,11 +5,9 @@ import '../../controllers/cache.dart';
 import '../../controllers/finance.dart';
 import '../../controllers/money_insights.dart';
 import '../../core/format.dart';
-import '../../core/theme.dart';
 import '../../models/database.dart';
-import '../../widgets/widgets.dart';
-import '../money/common.dart';
 import '../money/money_page.dart';
+import 'event_chip.dart';
 import 'month_grid.dart';
 
 Map<String, List<MoneyEvent>> moneyEventsFor(AppDatabase db, DateTime month) {
@@ -46,31 +44,19 @@ class MoneyDayList extends StatelessWidget {
     final db = context.watch<AppDatabase>();
     final events = moneyEventsFor(db, DateTime(day.year, day.month))[dateKey(day)] ?? const [];
     if (events.isEmpty) return const SizedBox();
-    final c = context.colors;
-    return Padding(
-      padding: padding.copyWith(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text('Money', style: context.text.titleSmall?.copyWith(color: c.muted)),
+    return EventChips(
+      label: 'Money',
+      padding: padding,
+      children: [
+        for (final e in events)
+          EventChip(
+            icon: Icons.payments_outlined,
+            label: e.title,
+            detail: e.details.isEmpty ? null : e.details,
+            trailing: e.amount == null ? null : money(e.amount),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MoneyPage(tab: e.tab))),
           ),
-          RowGroup(
-            children: [
-              for (final e in events)
-                MoneyRow(
-                  leading: Icon(Icons.payments_outlined, size: 20, color: c.muted),
-                  title: e.title,
-                  details: e.details,
-                  amount: e.amount == null ? null : money(e.amount),
-                  onTap: () =>
-                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MoneyPage(tab: e.tab))),
-                ),
-            ],
-          ),
-        ],
-      ),
+      ],
     );
   }
 }

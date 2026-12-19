@@ -7,6 +7,7 @@ import '../models/database.dart';
 import '../models/merge.dart';
 import '../models/repository.dart';
 import 'habits.dart' show countDays, parseDay;
+import 'plant.dart' show Species;
 import 'stakes.dart';
 
 const goalCategories = ['Learning', 'Health', 'Finance', 'Career', 'Personal', 'Other'];
@@ -153,8 +154,28 @@ String checkInDay(Json entry, DateTime today) {
   };
 }
 
+Json? todaysCheckIn(Json goal, DateTime today) {
+  final day = _utc(today);
+  return checkInsOf(goal).where((c) => parseDay(c['at']) == day).lastOrNull;
+}
+
+class AlreadyCheckedIn implements Exception {
+  const AlreadyCheckedIn(this.entry);
+  final Json entry;
+  String get message => 'Already checked in today. You can change or undo today\'s check-in.';
+  @override
+  String toString() => message;
+}
+
+const letterPrompt = 'Write a note to open when you reach this goal';
+
+bool hasLetter(Json goal) => '${goal['letter'] ?? ''}'.trim().isNotEmpty;
+bool letterSealed(Json goal) => hasLetter(goal) && !isComplete(goal);
+bool letterWaiting(Json goal) => hasLetter(goal) && isComplete(goal) && '${goal['letter_opened_at'] ?? ''}'.isEmpty;
+DateTime? letterWritten(Json goal) => parseDay(goal['letter_at']) ?? parseDay(goal['created_at']);
+
 String checkInSummary(Json goal, DateTime today) {
-  final days = [for (final c in checkInsOf(goal)) ?parseDay(c['at'])];
+  final days = {for (final c in checkInsOf(goal)) ?parseDay(c['at'])};
   if (days.isEmpty) return 'No check-ins yet';
   final last = days.reduce((a, b) => a.isAfter(b) ? a : b), now = _utc(today);
   final week = days.where((d) => now.difference(d).inDays >= 0 && now.difference(d).inDays < _checkInWeek).length;
@@ -239,6 +260,7 @@ class GoalsController {
   }
 
   Future<Json> add(Json data) async => db.goals.save({
+    if ('${data['letter'] ?? ''}'.trim().isNotEmpty) 'letter_at': nowIso(),
     ..._clean({
       'title': '',
       'description': '',
@@ -257,7 +279,11 @@ class GoalsController {
     final goal = get(id);
     if (goal == null) return null;
     if (toDouble(data['current']) > toDouble(goal['current'])) goal['progressed_at'] = nowIso();
-    return db.goals.save(goal..addAll(_clean(data)));
+    final clean = _clean(data);
+    if (clean.containsKey('letter') && clean['letter'] != '${goal['letter'] ?? ''}'.trim()) {
+      goal['letter_at'] = nowIso();
+    }
+    return db.goals.save(goal..addAll(clean));
   }
 
   Future<Json?> setCurrent(String id, double value) => update(id, {'current': value < 0 ? 0 : value});
@@ -272,6 +298,8 @@ class GoalsController {
         'description' || 'why' => '${value ?? ''}'.trim(),
         'category' => goalCategories.contains(value) ? value : 'Other',
         'deadline' => value ?? '',
+        'plant' => Species.values.any((s) => s.name == value) ? value : '',
+        'letter' => '${value ?? ''}'.trim(),
         'steps' => [
           for (final step in value as List? ?? const [])
             if ('${(step as Map)['text'] ?? ''}'.trim() case final text when text.isNotEmpty)
@@ -339,6 +367,7 @@ class GoalsController {
     final goal = get(id);
     if (goal == null) return null;
     final at = nowIso();
+    if (todaysCheckIn(goal, parseDay(at)!) case final done?) throw AlreadyCheckedIn(done);
     final entry = <String, dynamic>{'id': newId(), 'at': at, 'note': note.trim()};
     if (hasTarget(goal) && amount.isFinite && amount > 0) {
       entry['amount'] = amount;
@@ -361,6 +390,36 @@ class GoalsController {
     if (amount > 0) goal['current'] = max(0.0, toDouble(goal['current']) - amount);
     goal['check_ins'] = items;
     await db.goals.save(goal);
+    return true;
+  }
+
+  Future<Json?> editCheckIn(String id, String checkInId, {String? note, double? amount}) async {
+    final goal = get(id);
+    if (goal == null) return null;
+    final items = [...goal['check_ins'] as List? ?? const []];
+    final at = items.indexWhere((c) => c is Map && c['id'] == checkInId);
+    if (at < 0) return null;
+    final entry = Json.from(items[at] as Map);
+    if (note != null) entry['note'] = note.trim();
+    if (amount != null && hasTarget(goal) && amount.isFinite) {
+      final old = checkInAmount(entry), now = max(0.0, amount);
+      goal['current'] = max(0.0, toDouble(goal['current']) + now - old);
+      if (now > 0) {
+        entry['amount'] = now;
+      } else {
+        entry.remove('amount');
+      }
+    }
+    items[at] = entry;
+    goal['check_ins'] = items;
+    await db.goals.save(goal);
+    return entry;
+  }
+
+  Future<bool> openLetter(String id) async {
+    final goal = get(id);
+    if (goal == null || !letterWaiting(goal)) return false;
+    await db.goals.save(goal..['letter_opened_at'] = nowIso());
     return true;
   }
 
