@@ -430,6 +430,37 @@ void main() {
     expect(find.text('Learn Rust'), findsOneWidget);
   });
 
+  testWidgets('goals: check in from the list and the detail page, then take it back', (tester) async {
+    await open(tester, const GoalsPage());
+    await tester.runAsync(() => GoalsController(db).add({'title': 'Run 100 km', 'target': 100, 'current': 10}));
+    await settle(tester);
+    Json goal() => db.goals.all().single;
+
+    await tap(tester, find.byTooltip('Check in'));
+    expect(find.text('Now 10 of 100'), findsOneWidget);
+    final inSheet = find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField));
+    await tester.enterText(inSheet.at(0), 'x');
+    await tap(tester, find.text('Save'));
+    expect(find.text('Enter a number.'), findsOneWidget);
+    await tester.enterText(inSheet.at(0), '5');
+    await tester.enterText(inSheet.at(1), 'Easy run');
+    await tap(tester, find.text('Save'));
+    expect(find.text('Checked in'), findsOneWidget);
+    expect([toDouble(goal()['current']), checkInsOf(goal()).single['note']], [15, 'Easy run']);
+
+    await tap(tester, find.text('Run 100 km'));
+    expect(find.text('1 check-in this week · last today'), findsOneWidget);
+    expect(find.text('+5'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Check in'));
+    await tap(tester, find.text('Save'));
+    expect(find.text('2 check-ins this week · last today'), findsOneWidget);
+    expect(find.text('Worked on it'), findsOneWidget);
+    await tap(tester, find.byTooltip('Remove check-in').last);
+    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [10, 1]);
+    await tap(tester, find.text('Undo'));
+    expect([toDouble(goal()['current']), checkInsOf(goal()).length], [15, 2]);
+  });
+
   testWidgets('everything fits small screens with large text, and tablets', (tester) async {
     await open(tester, const SizedBox(), filled: true);
     platform.allowed = false;

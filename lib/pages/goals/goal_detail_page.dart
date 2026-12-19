@@ -12,6 +12,7 @@ import '../../models/merge.dart';
 import '../../widgets/moments.dart';
 import '../../widgets/widgets.dart';
 import 'goal_actions.dart';
+import 'goal_check_ins.dart';
 import 'goal_form.dart';
 import 'goal_steps.dart';
 
@@ -125,6 +126,20 @@ class GoalDetailPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   GoalBar(goal),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => checkInGoal(context, goals, goal),
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('Check in'),
+                      ),
+                      Text(checkInSummary(goal, goals.now()), style: small),
+                    ],
+                  ),
                   if (hasTarget(goal)) ...[
                     const SizedBox(height: 16),
                     _CurrentValue(goals, id, toDouble(goal['current']), key: ValueKey(toDouble(goal['current']))),
@@ -138,6 +153,7 @@ class GoalDetailPage extends StatelessWidget {
               ),
             ),
           ),
+          GoalCheckIns(goals, goal),
           GoalSteps(goals, goal),
         ],
       ),

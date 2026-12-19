@@ -209,7 +209,7 @@ class NoteSpending extends ChangeNotifier {
       ),
       ...list(
         'emi',
-        fin.loans().where((l) => !FinanceController.loanPaidOff(l)),
+        fin.loans().where((l) => !FinanceController.loanPaidOff(l) && FinanceController.emiStarted(l, now)),
         'where',
         'monthly_pay',
         fin.emiStatusesIn,
@@ -368,7 +368,10 @@ class NoteSpending extends ChangeNotifier {
   Future<bool?> _payEmi(FinanceController fin, String loan, String month, String op) async {
     final isPaid = FinanceController.statusIn(fin.emiStatusesIn(month), loan) == paid;
     if (isPaid && db.setting(_emiKey) == op) return null;
-    if (isPaid || !fin.loans().any((l) => l['id'] == loan && !FinanceController.loanPaidOff(l))) return false;
+    final open = fin.loans().any(
+      (l) => l['id'] == loan && !FinanceController.loanPaidOff(l) && FinanceController.emiStarted(l, month),
+    );
+    if (isPaid || !open) return false;
     await db.setSetting(_emiKey, op);
     await fin.setEmiStatus(loan, month, paid);
     return true;

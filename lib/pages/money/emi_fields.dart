@@ -29,6 +29,11 @@ String cardEmiDetails(Json loan) {
   ].join(' · ');
 }
 
+String startsLabel(String month) {
+  final date = DateTime.tryParse('$month-01');
+  return 'Starts ${date == null ? month : DateFormat('MMM yyyy', 'en_US').format(date)}';
+}
+
 class EmiInput {
   bool on = false;
   String tenure = '12';

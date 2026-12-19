@@ -275,9 +275,12 @@ extension MoneyInsights on FinanceController {
     }
     final current = currentMonth;
     for (final loan in loans().whereNot(FinanceController.loanPaidOff)) {
-      final left = toDouble(loan['month_rem']).toInt();
+      final left = toDouble(loan['month_rem']).toInt(), start = '${loan['start_month'] ?? ''}';
+      final from = FinanceController.isCardEmi(loan) && _monthPattern.hasMatch(start) && start.compareTo(current) > 0
+          ? start
+          : current;
       for (final m in months) {
-        final ahead = monthsBetween(current, monthKey(m));
+        final ahead = monthsBetween(from, monthKey(m));
         if (ahead < 0 || ahead >= left) continue;
         add(m, (
           title: '${loan['where'] ?? 'Loan'}',

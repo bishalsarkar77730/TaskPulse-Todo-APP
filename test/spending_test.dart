@@ -343,6 +343,35 @@ void main() {
         await spending.push();
         expect(items().firstWhere((i) => i['kind'] == 'emi')['paid'], [month]);
       });
+
+      test('a card EMI that has not started is not offered and cannot be paid early', () async {
+        await fin.saveWallet('HDFC', 0, kind: 'card', billDay: 5);
+        await db.borrowing.save({
+          'id': 'tv_emi',
+          'where': 'TV (EMI)',
+          'amount_rem': 6000.0,
+          'month_rem': 3,
+          'monthly_pay': 2000.0,
+          'source': 'HDFC',
+          'card_emi': true,
+          'tenure': 3,
+          'start_month': shiftMonth(month, 1),
+        });
+        phone
+          ..on = true
+          ..apps = {'com.phonepe.app'};
+        addTearDown(spending.dispose);
+        await spending.start(visible: false);
+        await spending.push();
+        final names = [for (final i in phone.forms.last!['items'] as List) (i as Json)['name']];
+        expect(names, containsAll(['Car', 'Rent']));
+        expect(names, isNot(contains('TV (EMI)')));
+        phone.waiting = [notedAs('emi', 'a', 'tv_emi', 2000, 'TV (EMI)')];
+        expect(await spending.applyNoted(), 1);
+        expect(fin.emiStatusesIn(month)['tv_emi'], isNull);
+        expect(db.borrowing.get('tv_emi')!['month_rem'], 3);
+        expect(db.spends.get('a'), containsPair('where', 'TV (EMI)'));
+      });
     });
 
     test('syncs first in the background, so a balance from the computer counts', () async {

@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../models/database.dart';
 import '../../models/merge.dart';
 import '../../widgets/widgets.dart';
+import 'goal_check_ins.dart';
 import 'goal_detail_page.dart';
 import 'goal_form.dart';
 
@@ -111,7 +112,7 @@ class _GoalsPageState extends State<GoalsPage> {
                 keyOf: (i) => ValueKey(shown[i]['id'] ?? i),
                 row: (_, i) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _GoalCard(goals.deadline(shown[i]), shown[i]),
+                  child: _GoalCard(goals, goals.deadline(shown[i]), shown[i]),
                 ),
               ),
           ],
@@ -122,7 +123,8 @@ class _GoalsPageState extends State<GoalsPage> {
 }
 
 class _GoalCard extends StatelessWidget {
-  const _GoalCard(this.deadline, this.goal);
+  const _GoalCard(this.goals, this.deadline, this.goal);
+  final GoalsController goals;
   final DeadlineStatus deadline;
   final Json goal;
 
@@ -131,12 +133,20 @@ class _GoalCard extends StatelessWidget {
     child: InkWell(
       onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GoalDetailPage('${goal['id']}'))),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${goal['title'] ?? ''}', style: context.text.titleMedium),
-            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: Text('${goal['title'] ?? ''}', style: context.text.titleMedium)),
+                IconButton(
+                  tooltip: 'Check in',
+                  icon: Icon(Icons.check_circle_outline, color: context.colors.muted),
+                  onPressed: () => checkInGoal(context, goals, goal),
+                ),
+              ],
+            ),
             Wrap(
               spacing: 8,
               runSpacing: 6,

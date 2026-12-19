@@ -13,6 +13,7 @@ const goalCategories = ['Learning', 'Health', 'Finance', 'Career', 'Personal', '
 const nearlyDone = 75;
 const _behindAfter = 7, _quietAfter = 14;
 const _behindBy = .25;
+const maxCheckIns = 200, shownCheckIns = 5, _checkInWeek = 7;
 
 enum GoalFilter { all, active, completed, overdue }
 
@@ -128,6 +129,41 @@ Stakes? postponeStakes(Json goal, String deadline, DateTime today) {
       ? 'The date, ${text(old)}, would be gone.'
       : 'The date moves from ${text(old)} to ${text(date)}.';
   return Stakes(goalPercent(goal), goalPercent(goal), 100, '${effortText(goal, today)} $move');
+}
+
+List<Json> checkInsOf(Json goal) => [
+  for (final c in goal['check_ins'] as List? ?? const [])
+    if (c is Map) Json.from(c),
+];
+
+double checkInAmount(Json entry) => max(0, toDouble(entry['amount']));
+
+String checkInNote(Json entry) => entry['note'] is String ? (entry['note'] as String).trim() : '';
+
+String _shortDate(DateTime day, DateTime today) =>
+    DateFormat(day.year == today.year ? 'd MMM' : 'd MMM yyyy').format(day);
+
+String checkInDay(Json entry, DateTime today) {
+  final day = parseDay(entry['at']);
+  if (day == null) return '';
+  return switch (_utc(today).difference(day).inDays) {
+    0 => 'Today',
+    1 => 'Yesterday',
+    _ => _shortDate(day, today),
+  };
+}
+
+String checkInSummary(Json goal, DateTime today) {
+  final days = [for (final c in checkInsOf(goal)) ?parseDay(c['at'])];
+  if (days.isEmpty) return 'No check-ins yet';
+  final last = days.reduce((a, b) => a.isAfter(b) ? a : b), now = _utc(today);
+  final week = days.where((d) => now.difference(d).inDays >= 0 && now.difference(d).inDays < _checkInWeek).length;
+  final when = switch (now.difference(last).inDays) {
+    0 => 'today',
+    1 => 'yesterday',
+    _ => _shortDate(last, today),
+  };
+  return '$week check-in${week == 1 ? '' : 's'} this week · last $when';
 }
 
 enum NudgeKind { overdue, behind, quiet }
@@ -298,6 +334,47 @@ class GoalsController {
     final to = (from + delta).clamp(0, steps.length - 1);
     return to == from ? null : (steps..insert(to, steps.removeAt(from)));
   });
+
+  Future<Json?> checkIn(String id, {String note = '', double amount = 0}) async {
+    final goal = get(id);
+    if (goal == null) return null;
+    final at = nowIso();
+    final entry = <String, dynamic>{'id': newId(), 'at': at, 'note': note.trim()};
+    if (hasTarget(goal) && amount.isFinite && amount > 0) {
+      entry['amount'] = amount;
+      goal['current'] = toDouble(goal['current']) + amount;
+    }
+    final items = [...goal['check_ins'] as List? ?? const [], entry];
+    goal['check_ins'] = items.length > maxCheckIns ? items.sublist(items.length - maxCheckIns) : items;
+    goal['progressed_at'] = at;
+    await db.goals.save(goal);
+    return entry;
+  }
+
+  Future<bool> removeCheckIn(String id, String checkInId) async {
+    final goal = get(id);
+    if (goal == null) return false;
+    final items = [...goal['check_ins'] as List? ?? const []];
+    final at = items.indexWhere((c) => c is Map && c['id'] == checkInId);
+    if (at < 0) return false;
+    final amount = checkInAmount(Json.from(items.removeAt(at) as Map));
+    if (amount > 0) goal['current'] = max(0.0, toDouble(goal['current']) - amount);
+    goal['check_ins'] = items;
+    await db.goals.save(goal);
+    return true;
+  }
+
+  Future<bool> insertCheckIn(String id, int index, Json entry) async {
+    final goal = get(id);
+    if (goal == null) return false;
+    final items = [...goal['check_ins'] as List? ?? const []];
+    if (items.any((c) => c is Map && c['id'] == entry['id'])) return false;
+    final amount = checkInAmount(entry);
+    if (amount > 0) goal['current'] = toDouble(goal['current']) + amount;
+    goal['check_ins'] = items..insert(index.clamp(0, items.length), entry);
+    await db.goals.save(goal);
+    return true;
+  }
 
   Future<void> delete(String id) => db.goals.delete(id);
 

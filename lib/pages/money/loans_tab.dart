@@ -22,7 +22,7 @@ class LoansTab extends StatelessWidget {
       month,
     ), () => (byName(fin.loans(), 'where'), byName(fin.given(month: month), 'person'), fin.emiStatusesIn(month)));
     final monthly = loans
-        .where((l) => !FinanceController.loanPaidOff(l))
+        .where((l) => !FinanceController.loanPaidOff(l) && FinanceController.emiStarted(l, month))
         .fold(0.0, (sum, l) => sum + toDouble(l['monthly_pay']));
     final owed = given.fold(0.0, (sum, g) => sum + FinanceController.outstanding(g));
     final splits = <String, List<Json>>{};
@@ -73,6 +73,7 @@ class LoansTab extends StatelessWidget {
     final id = '${loan['id']}', paidOff = FinanceController.loanPaidOff(loan), months = loan['month_rem'];
     final progress = paidOff ? 1.0 : fin.db.cached(('loan', id), () => fin.loanProgress(loan));
     final source = '${loan['source'] ?? ''}', card = source.isNotEmpty && fin.kindOf(source) == 'card';
+    final waiting = !paidOff && !FinanceController.emiStarted(loan, month);
     return MoneyRow(
       title: '${loan['where'] ?? ''}',
       tag: paidOff || card
@@ -97,7 +98,20 @@ class LoansTab extends StatelessWidget {
       amount: money(loan['monthly_pay']),
       below: progress == null ? null : UsageBar(progress, color: context.colors.positive),
       actions: [
-        StatusMenu(status: status, options: emiStatuses, onChanged: (status) => fin.setEmiStatus(id, month, status)),
+        if (waiting)
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                startsLabel('${loan['start_month']}'),
+                style: TextStyle(fontSize: 13, color: context.colors.muted),
+              ),
+            ),
+          )
+        else
+          StatusMenu(status: status, options: emiStatuses, onChanged: (status) => fin.setEmiStatus(id, month, status)),
       ],
       onTap: () => showLoanForm(context, fin, loan: loan),
     );

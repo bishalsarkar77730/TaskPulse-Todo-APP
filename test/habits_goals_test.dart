@@ -623,4 +623,92 @@ out = {"text": [schedule_text(s) for s in data], "reminders": db.reminders.all()
     expect(await g.insertStep(id, 1, b), isFalse);
     expect(stepsOf(g.get(id)!).map((s) => s['text']), ['a', 'b', 'c']);
   });
+
+  test('a check-in logs work, adds to a target and can be taken back', () async {
+    final now = today.add(const Duration(hours: 15));
+    wallClock = () => now;
+    addTearDown(() => wallClock = DateTime.now);
+    final g = goals(), plain = '${(await g.add({'title': 'Write more'}))['id']}';
+    final first = (await g.checkIn(plain, note: '  ', amount: 5))!;
+    expect(first, {'id': first['id'], 'at': now.toIso8601String(), 'note': ''});
+    expect(g.get(plain)!['progressed_at'], first['at']);
+    expect(toDouble(g.get(plain)!['current']), 0);
+    expect(g.get(plain)!['check_ins'], [first]);
+    expect(await g.checkIn('missing'), isNull);
+
+    final target =
+        '${(await g.add({
+          'title': 'Run 100 km',
+          'target': 100,
+          'current': 10,
+          'steps': [
+            {'text': 'Shoes'},
+          ],
+        }))['id']}';
+    final run = (await g.checkIn(target, note: ' Easy 5 km ', amount: 5))!;
+    expect([run['note'], run['amount'], toDouble(g.get(target)!['current'])], ['Easy 5 km', 5, 15]);
+    final rest = (await g.checkIn(target, note: 'Rest day'))!;
+    expect([rest.containsKey('amount'), toDouble(g.get(target)!['current'])], [false, 15]);
+
+    await g.update(target, {'title': 'Run 120 km', 'target': 120});
+    await g.setCurrent(target, 20);
+    final step = '${stepsOf(g.get(target)!).first['id']}';
+    await g.setStep(target, step, done: true);
+    await g.addStep(target, 'Race');
+    expect(g.get(target)!['check_ins'], [run, rest]);
+
+    wallClock = () => now.add(const Duration(hours: 1));
+    final before = g.get(target)!['progressed_at'];
+    expect(await g.removeCheckIn(target, '${run['id']}'), isTrue);
+    expect(
+      [toDouble(g.get(target)!['current']), g.get(target)!['check_ins'], g.get(target)!['progressed_at']],
+      [
+        15,
+        [rest],
+        before,
+      ],
+    );
+    expect(await g.removeCheckIn(target, '${run['id']}'), isFalse);
+    expect(await g.insertCheckIn(target, 0, run), isTrue);
+    expect(
+      [toDouble(g.get(target)!['current']), g.get(target)!['check_ins']],
+      [
+        20,
+        [run, rest],
+      ],
+    );
+
+    final big = (await g.checkIn(target, amount: 40))!;
+    await g.setCurrent(target, 10);
+    expect(await g.removeCheckIn(target, '${big['id']}'), isTrue);
+    expect(toDouble(g.get(target)!['current']), 0);
+
+    for (var i = 0; i < 205; i++) {
+      await g.checkIn(plain, note: 'Day $i');
+    }
+    final items = checkInsOf(g.get(plain)!);
+    expect([items.length, items.first['note'], items.last['note']], [maxCheckIns, 'Day 5', 'Day 204']);
+  });
+
+  test('check-ins read as days and a weekly summary', () {
+    Json at(int offset) => {'id': '$offset', 'at': '${iso(offset)}T09:30:00.000', 'note': ''};
+    Json goal(List<int> offsets) => {'check_ins': offsets.map(at).toList()};
+    expect(checkInSummary({}, today), 'No check-ins yet');
+    expect(checkInSummary(goal([-9, -6, -2, 0]), today), '3 check-ins this week · last today');
+    expect(checkInSummary(goal([-1]), today), '1 check-in this week · last yesterday');
+    expect(checkInSummary(goal([-30, -12]), today), '0 check-ins this week · last 3 Jun');
+    expect(
+      [
+        for (final d in [0, -1, -4, -200]) checkInDay(at(d), today),
+      ],
+      ['Today', 'Yesterday', '11 Jun', '27 Nov 2025'],
+    );
+    expect(
+      [
+        checkInAmount({'amount': 2.5}),
+        checkInAmount({'note': 'x'}),
+      ],
+      [2.5, 0],
+    );
+  });
 }

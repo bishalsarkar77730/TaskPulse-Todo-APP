@@ -821,6 +821,11 @@ class FinanceController {
 
   static bool isCardEmi(Json loan) => loan['card_emi'] == true;
 
+  static bool emiStarted(Json loan, String month) {
+    final start = '${loan['start_month'] ?? ''}';
+    return !isCardEmi(loan) || start.isEmpty || month.compareTo(start) >= 0;
+  }
+
   String emiStartMonth(String card, String day) {
     final date = DateTime.parse(day), bill = nextDate(db.wallets.get(card)?['bill_day'], date);
     return bill == null ? monthKey(DateTime(date.year, date.month + 1)) : monthKey(bill);
@@ -1189,7 +1194,8 @@ class FinanceController {
 
   Json plan(String month) {
     final fixed = bills().fold(0.0, (sum, b) => sum + billCost(b, month));
-    final savings = _sum(this.savings()), emis = _sum(loans().whereNot(loanPaidOff), 'monthly_pay');
+    final savings = _sum(this.savings()),
+        emis = _sum(loans().where((l) => !loanPaidOff(l) && emiStarted(l, month)), 'monthly_pay');
     final salary = this.salary, core = fixed + savings + emis;
     return {
       'salary': salary,
